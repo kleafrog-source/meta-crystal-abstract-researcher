@@ -51,7 +51,7 @@ import { useUiText } from "@/lib/ui-i18n";
 interface SettingsData {
   ok: boolean;
   llm: {
-    provider: "ollama" | "freellmapi" | "mock";
+    provider: "ollama" | "freellmapi" | "atomic-chat" | "mock";
     ollamaUrl: string;
     freeLLMApiUrl: string;
     freeLLMApiModel: string;
@@ -60,6 +60,11 @@ interface SettingsData {
     temperature: number;
     topP: number;
     maxTokens: number;
+    atomicBaseUrl: string;
+    atomicAgentModel: string;
+    atomicEmbeddingModel: string;
+    atomicDecisionBaseUrl: string;
+    atomicDecisionModel: string;
     capabilityRegistry: CapabilityRegistry;
   };
 }
@@ -76,7 +81,21 @@ interface ModelsData {
     size?: number;
     quantization?: string;
     family?: string;
+    capabilities?: string[];
+    inputModalities?: string[];
+    outputModalities?: string[];
+    ownedBy?: string;
+    local?: boolean;
   }>;
+}
+
+interface AtomicModelsData {
+  roles: Record<"llm" | "embedding" | "decision", { status: string; message: string; models: Array<{ id: string; name: string }> }>;
+}
+
+interface AtomicEmbeddingCheck {
+  model: string;
+  dimensions: number;
 }
 
 interface IndexTaskEvent {
@@ -126,12 +145,35 @@ const CAPABILITY_HELP: Record<string, string> = {
   "side-meta.lfm3": "LFM3 audio-to-text.",
 };
 
+function ModelSelect({ ariaLabel, value, models, onChange, placeholder }: { ariaLabel: string; value: string; models: Array<{ id: string; name: string }>; onChange: (value: string) => void; placeholder: string }) {
+  return <select aria-label={ariaLabel} className="h-9 w-full rounded border border-input bg-background px-2 font-mono text-sm" value={value} onChange={(event) => onChange(event.target.value)}>
+    <option value="">{placeholder}</option>
+    {models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
+  </select>;
+}
+
+function atomicRoleStatusLabel(status: string): string {
+  switch (status) {
+    case "available": return "доступен";
+    case "available_unverified": return "список доступен; источник не подтверждён";
+    case "manual": return "модель задаётся вручную";
+    case "auth_required": return "ключ не принят";
+    case "unsupported": return "нет поддержки";
+    case "unavailable": return "недоступен";
+    default: return status;
+  }
+}
+
 export function Settings() {
   const t = useUiText();
   const { data, refresh } = useFetch<SettingsData>("/api/settings");
   const [llm, setLlm] = useState<SettingsData["llm"] | null>(null);
   const [models, setModels] = useState<ModelsData | null>(null);
   const [modelsLoading, setModelsLoading] = useState(false);
+  const [atomicModels, setAtomicModels] = useState<AtomicModelsData | null>(null);
+  const [atomicLoading, setAtomicLoading] = useState(false);
+  const [atomicEmbeddingLoading, setAtomicEmbeddingLoading] = useState(false);
+  const [atomicEmbeddingCheck, setAtomicEmbeddingCheck] = useState<AtomicEmbeddingCheck | null>(null);
   const [kbIndexing, setKbIndexing] = useState(false);
   const [kbIndexProgress, setKbIndexProgress] = useState<{ total: number; embedded: number } | null>(null);
   const [crystalIndexTaskId, setCrystalIndexTaskId] = useState<string | null>(null);
@@ -221,6 +263,40 @@ export function Settings() {
       });
     } finally {
       setModelsLoading(false);
+    }
+  };
+
+  const refreshAtomicModels = async () => {
+    if (!llm) return;
+    setAtomicLoading(true);
+    try {
+      const response = await fetch(`/api/atomic-chat/models?atomicBaseUrl=${encodeURIComponent(llm.atomicBaseUrl)}&decisionBaseUrl=${encodeURIComponent(llm.atomicDecisionBaseUrl)}`, { cache: "no-store" });
+      const payload = await response.json() as AtomicModelsData;
+      setAtomicModels(payload);
+    } catch {
+      setAtomicModels({ roles: { llm: { status: "unavailable", message: "Atomic Chat недоступен", models: [] }, embedding: { status: "unsupported", message: "Каталог не опубликован API", models: [] }, decision: { status: "unavailable", message: "Decision API недоступен", models: [] } } });
+    } finally { setAtomicLoading(false); }
+  };
+
+  const checkAtomicEmbedding = async () => {
+    if (!llm?.atomicEmbeddingModel.trim()) return;
+    const model = llm.atomicEmbeddingModel.trim();
+    setAtomicEmbeddingLoading(true);
+    setAtomicEmbeddingCheck(null);
+    try {
+      const response = await fetch("/api/atomic-chat/embeddings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model, text: "MMSS Atomic Chat embedding connection check." }),
+      });
+      const result = await response.json() as { ok?: boolean; model?: string; dimensions?: number; error?: string };
+      if (!response.ok || !result.ok || !result.model || !result.dimensions) throw new Error(result.error ?? "Atomic embedding request failed");
+      setAtomicEmbeddingCheck({ model, dimensions: result.dimensions });
+      toast({ title: "Atomic Embedding подключён", description: `${model} · ${result.dimensions} измерения`, duration: 10000 });
+    } catch (error) {
+      toast({ title: "Проверка Atomic Embedding не прошла", description: (error as Error).message, variant: "destructive" });
+    } finally {
+      setAtomicEmbeddingLoading(false);
     }
   };
 
@@ -418,6 +494,13 @@ export function Settings() {
                 onClick={() => setLlm({ ...llm, provider: "freellmapi" })}
               />
               <ProviderCard
+                label="Atomic Chat llama.cpp"
+                description="Локальный OpenAI-совместимый API для отдельно выбранной Atomic Agent / текстовой модели."
+                icon={<Server className="h-5 w-5" />}
+                active={llm.provider === "atomic-chat"}
+                onClick={() => setLlm({ ...llm, provider: "atomic-chat", chatModel: llm.atomicAgentModel })}
+              />
+              <ProviderCard
                 label="Mock"
                 description="Безопасный fallback без реальной локальной модели."
                 icon={<Brain className="h-5 w-5" />}
@@ -468,6 +551,48 @@ export function Settings() {
                 </div>
               </div>
             )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm"><Cpu className="h-4 w-4 text-cyan-400" />Atomic Chat llama.cpp</CardTitle>
+            <CardDescription>Три независимые роли. Модели сохраняются общей кнопкой «Сохранить». API key читается только сервером из ATOMIC_CHAT_API_KEY и не возвращается в Settings.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="space-y-2 rounded border border-border p-3">
+                <Label>Embedding — Atomic Chat</Label>
+                <p className="text-xs text-muted-foreground">Прямой вызов {llm.atomicBaseUrl}/embeddings по llama.cpp API. Atomic не публикует отдельный embedding-каталог; наличие этого маршрута в текущей конфигурации проверяется только реальным ответом API. Эта роль не меняет текущий путь поиска и не переиндексирует данные; смена модели может нарушить совместимость векторов.</p>
+                <Input aria-label="Atomic embedding model" placeholder="Model ID из конфигурации Atomic" value={llm.atomicEmbeddingModel} onChange={(e) => setLlm({ ...llm, atomicEmbeddingModel: e.target.value, capabilityRegistry: { ...llm.capabilityRegistry, modelSlots: { ...llm.capabilityRegistry.modelSlots, atomicEmbedding: { ...llm.capabilityRegistry.modelSlots.atomicEmbedding, modelId: e.target.value } } } })} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="sm" onClick={checkAtomicEmbedding} disabled={!llm.atomicEmbeddingModel.trim() || atomicEmbeddingLoading}>
+                    {atomicEmbeddingLoading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />}
+                    Проверить Embedding
+                  </Button>
+                  {atomicEmbeddingCheck && <span role="status" aria-live="polite" className="text-xs text-emerald-300">Проверено: отправлена модель {atomicEmbeddingCheck.model}; получен вектор размерности {atomicEmbeddingCheck.dimensions}.</span>}
+                </div>
+                <p className="text-xs text-muted-foreground">{atomicModels?.roles.embedding.message ?? "Каталог embeddings не опубликован; доступность конкретной модели проверяется кнопкой выше."}</p>
+              </div>
+              <div className="space-y-2 rounded border border-border p-3">
+                <Label>Decision — Laya / typed decision</Label>
+                <p className="text-xs text-muted-foreground">POST {llm.atomicDecisionBaseUrl}/systemone. Изолирован от текстовой модели; возвращает только типизированное решение из allowlist.</p>
+                <Input aria-label="Decision API base URL" value={llm.atomicDecisionBaseUrl} onChange={(e) => setLlm({ ...llm, atomicDecisionBaseUrl: e.target.value })} />
+                {atomicModels?.roles.decision.models.some((model) => model.id === llm.atomicDecisionModel) ? <ModelSelect ariaLabel="Decision model" value={llm.atomicDecisionModel} models={atomicModels.roles.decision.models} onChange={(value) => setLlm({ ...llm, atomicDecisionModel: value, capabilityRegistry: { ...llm.capabilityRegistry, modelSlots: { ...llm.capabilityRegistry.modelSlots, atomicDecision: { ...llm.capabilityRegistry.modelSlots.atomicDecision, modelId: value } } } })} placeholder="ID активной Decision-модели" /> : atomicModels?.roles.decision.models.length ? <ModelSelect ariaLabel="Decision model" value={llm.atomicDecisionModel} models={atomicModels.roles.decision.models} onChange={(value) => setLlm({ ...llm, atomicDecisionModel: value, capabilityRegistry: { ...llm.capabilityRegistry, modelSlots: { ...llm.capabilityRegistry.modelSlots, atomicDecision: { ...llm.capabilityRegistry.modelSlots.atomicDecision, modelId: value } } } })} placeholder="Выберите доступную Decision-модель" /> : <Input aria-label="Decision model ID" placeholder="Model ID из конфигурации Decision-сервера" value={llm.atomicDecisionModel} onChange={(e) => setLlm({ ...llm, atomicDecisionModel: e.target.value, capabilityRegistry: { ...llm.capabilityRegistry, modelSlots: { ...llm.capabilityRegistry.modelSlots, atomicDecision: { ...llm.capabilityRegistry.modelSlots.atomicDecision, modelId: e.target.value } } } })} />}
+                <p className="text-xs text-muted-foreground">{atomicModels?.roles.decision.message ?? "Отдельный список проверяется через GET /v1/models."}</p>
+              </div>
+              <div className="space-y-2 rounded border border-border p-3 md:col-span-2">
+                <Label>LLM-agent / текст — Atomic Chat</Label>
+                <p className="text-xs text-muted-foreground">POST {llm.atomicBaseUrl}/chat/completions. Используется текстовыми вызовами, когда выбран Atomic Chat как LLM-провайдер. Streaming поддерживается; инструменты приложения не передаются модели.</p>
+                <Input aria-label="Atomic Chat API base URL" value={llm.atomicBaseUrl} onChange={(e) => setLlm({ ...llm, atomicBaseUrl: e.target.value })} />
+                {atomicModels?.roles.llm.models.length ? <ModelSelect ariaLabel="Atomic Agent model" value={llm.atomicAgentModel} models={atomicModels.roles.llm.models} onChange={(value) => setLlm({ ...llm, atomicAgentModel: value, ...(llm.provider === "atomic-chat" ? { chatModel: value } : {}), capabilityRegistry: { ...llm.capabilityRegistry, modelSlots: { ...llm.capabilityRegistry.modelSlots, atomicAgent: { ...llm.capabilityRegistry.modelSlots.atomicAgent, modelId: value } } } })} placeholder="Выберите модель Atomic Chat" /> : <Input aria-label="Atomic Agent model ID" placeholder="Model ID из списка сервера" value={llm.atomicAgentModel} onChange={(e) => setLlm({ ...llm, atomicAgentModel: e.target.value, ...(llm.provider === "atomic-chat" ? { chatModel: e.target.value } : {}), capabilityRegistry: { ...llm.capabilityRegistry, modelSlots: { ...llm.capabilityRegistry.modelSlots, atomicAgent: { ...llm.capabilityRegistry.modelSlots.atomicAgent, modelId: e.target.value } } } })} />}
+                <p className="text-xs text-muted-foreground">{atomicModels?.roles.llm.message ?? "Список загружается из GET /v1/models."}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <Button variant="outline" size="sm" onClick={refreshAtomicModels} disabled={atomicLoading}>{atomicLoading ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-2 h-3.5 w-3.5" />}Обновить список моделей</Button>
+              {atomicModels && <span className="text-xs text-muted-foreground">LLM: {atomicRoleStatusLabel(atomicModels.roles.llm.status)} · Embedding: {atomicEmbeddingCheck ? "проверен" : atomicRoleStatusLabel(atomicModels.roles.embedding.status)} · Decision: {atomicRoleStatusLabel(atomicModels.roles.decision.status)}</span>}
+            </div>
           </CardContent>
         </Card>
 

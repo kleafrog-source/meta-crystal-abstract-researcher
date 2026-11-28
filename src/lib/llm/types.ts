@@ -9,7 +9,7 @@
  *   - generate_completion(prompt, max_tokens)
  */
 
-export type LLMProviderId = "ollama" | "freellmapi" | "mock";
+export type LLMProviderId = "ollama" | "freellmapi" | "atomic-chat" | "mock";
 
 export interface LLMMessage {
   role: "system" | "user" | "assistant";
@@ -75,6 +75,12 @@ export interface LLMModelInfo {
   size?: number;
   quantization?: string;
   family?: string;
+  /** Advertised server capabilities when the model-list API provides them. */
+  capabilities?: string[];
+  inputModalities?: string[];
+  outputModalities?: string[];
+  ownedBy?: string;
+  local?: boolean;
 }
 
 /**

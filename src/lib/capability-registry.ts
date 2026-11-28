@@ -1,4 +1,4 @@
-export type CapabilityProvider = "ollama" | "local" | "none";
+export type CapabilityProvider = "ollama" | "local" | "atomic-chat" | "none";
 
 export const MODEL_SLOT_IDS = [
   "textEmbedding",
@@ -10,6 +10,9 @@ export const MODEL_SLOT_IDS = [
   "helm",
   "voice",
   "indic",
+  "atomicEmbedding",
+  "atomicDecision",
+  "atomicAgent",
   "classicDsp",
 ] as const;
 
@@ -45,6 +48,9 @@ export const DEFAULT_CAPABILITY_REGISTRY: CapabilityRegistry = {
     voice: { modelId: "voice-presentation", shortName: "voice", glyph: "V", provider: "local", enabled: true },
     indic: { modelId: "indic-language-id", shortName: "indic", glyph: "I", provider: "local", enabled: true },
     classicDsp: { modelId: "librosa", shortName: "librosa", glyph: "D", provider: "local", enabled: true },
+    atomicEmbedding: { modelId: "", shortName: "atomic-embed", glyph: "AE", provider: "atomic-chat", enabled: false },
+    atomicDecision: { modelId: "", shortName: "laya", glyph: "LD", provider: "atomic-chat", enabled: false },
+    atomicAgent: { modelId: "", shortName: "atomic-agent", glyph: "AA", provider: "atomic-chat", enabled: false },
   },
   capabilities: {
     "text.qwen.resolved": { enabled: true, modelSlot: "textEmbedding" },
@@ -60,10 +66,13 @@ export const DEFAULT_CAPABILITY_REGISTRY: CapabilityRegistry = {
     "side-meta.indic": { enabled: true, modelSlot: "indic" },
     "side-meta.librosa": { enabled: true, modelSlot: "classicDsp" },
     "side-meta.lfm3": { enabled: true, modelSlot: "audioLlm" },
+    "atomic.embedding": { enabled: false, modelSlot: "atomicEmbedding" },
+    "atomic.decision": { enabled: false, modelSlot: "atomicDecision" },
+    "atomic.agent": { enabled: false, modelSlot: "atomicAgent" },
   },
 };
 
-const PROVIDERS = new Set<CapabilityProvider>(["ollama", "local", "none"]);
+const PROVIDERS = new Set<CapabilityProvider>(["ollama", "local", "atomic-chat", "none"]);
 
 export function normalizeCapabilityRegistry(value: unknown): CapabilityRegistry {
   const input = value && typeof value === "object" ? value as Partial<CapabilityRegistry> : {};
@@ -90,7 +99,8 @@ export function normalizeCapabilityRegistry(value: unknown): CapabilityRegistry 
       enabled: typeof slot.enabled === "boolean" ? slot.enabled : fallback.enabled,
     }];
   })) as CapabilityRegistry["modelSlots"];
-  const capabilities = Object.fromEntries(Object.entries(DEFAULT_CAPABILITY_REGISTRY.capabilities).map(([id, fallback]) => {
+  const capabilities = Object.fromEntries([...new Set([...Object.keys(DEFAULT_CAPABILITY_REGISTRY.capabilities), ...Object.keys(incomingCapabilities)])].map((id) => {
+    const fallback = DEFAULT_CAPABILITY_REGISTRY.capabilities[id] ?? { enabled: false, modelSlot: "textLlm" as ModelSlotId };
     const candidate = incomingCapabilities[id];
     const setting = candidate && typeof candidate === "object" ? candidate as Partial<CapabilitySetting> : {};
     const modelSlot = MODEL_SLOT_IDS.includes(setting.modelSlot as ModelSlotId) ? setting.modelSlot as ModelSlotId : fallback.modelSlot;
@@ -131,5 +141,6 @@ export function capabilityIsEnabled(registry: CapabilityRegistry, id: string): b
   if (!capability?.enabled || !slot?.enabled || slot.provider === "none") return false;
   if (["textEmbedding", "multimodalEmbedding", "textLlm", "helm"].includes(capability.modelSlot) && slot.provider !== "ollama") return false;
   if (["clap", "siglip2", "voice", "indic", "classicDsp"].includes(capability.modelSlot) && slot.provider !== "local") return false;
+  if (["atomicEmbedding", "atomicDecision", "atomicAgent"].includes(capability.modelSlot) && slot.provider !== "atomic-chat") return false;
   return true;
 }
