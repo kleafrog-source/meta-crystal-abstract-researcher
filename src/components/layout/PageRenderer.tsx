@@ -46,6 +46,7 @@ const MorphoAcousticRagPage = dynamic(() => import("@/components/pages/MorphoAco
 const VocalAllocationMatrixPage = dynamic(() => import("@/components/pages/VocalAllocationMatrixPage").then((module) => module.VocalAllocationMatrixPage));
 const ServiceBayPage = dynamic(() => import("@/components/pages/ServiceBayPage").then((module) => module.ServiceBayPage));
 const AutomationPage = dynamic(() => import("@/components/pages/AutomationPage").then((module) => module.AutomationPage));
+const AtomicAgentPage = dynamic(() => import("@/components/pages/AtomicAgentPage").then((module) => module.AtomicAgentPage));
 const LexiconStatusPage = dynamic(() => import("@/app/lexicon-status/page").then((module) => module.default));
 const Settings = dynamic(() => import("@/components/pages/Settings").then((module) => module.Settings));
 
@@ -108,6 +109,8 @@ export function PageRenderer(props: {
       return <AMStagePage active={page === props.activePage} />;
     case "automation":
       return <AutomationPage />;
+    case "atomicagent":
+      return <AtomicAgentPage />;
     case "metacrystalv3lab":
       return <MetaCrystalV3LabPage />;
     case "whitespacediscovery":

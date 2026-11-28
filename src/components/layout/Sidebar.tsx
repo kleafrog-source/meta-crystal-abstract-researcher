@@ -51,6 +51,7 @@ export type PageId =
   | "audiotoparameter"
   | "amstage"
   | "automation"
+  | "atomicagent"
   | "metacrystalv3lab"
   | "whitespacediscovery"
   | "knowledgegraph"
@@ -85,6 +86,12 @@ const PRIMARY_NAV_ITEMS: NavItem[] = [
     label: "Automation",
     icon: <Workflow className="h-4 w-4" />,
     description: "Build, run, inspect and continue durable AM-Stage automation chains",
+  },
+  {
+    id: "atomicagent",
+    label: "Atomic Agent",
+    icon: <Brain className="h-4 w-4" />,
+    description: "Task execution through the Atomic Agent runtime and approved MMSS tools",
   },
   {
     id: "ragparametersv3",
