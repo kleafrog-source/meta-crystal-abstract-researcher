@@ -8,7 +8,7 @@ export const AUTOMATION_ACTION_IDS = [
   "stage2.client", "stage2.server", "audio.describe.lfm3", "audio.describe_segments.lfm3", "audio.describe_gaps.lfm3", "audio.transcribe.lfm3",
   "audio.extract_acoustics", "audio.detect_indic_language", "audio.assess_vocal_timbre", "audio.analyze_helm",
   "text_features.build", "text_features.compare_rankings", "text_features.describe_llm", "text_features.reverse_query", "llm.advisor", "brief.combine_segment_texts",
-  "vocal_allocation.search", "flowmusic.export", "data.merge", "data.intersection", "data.difference", "result.bundle",
+  "vocal_allocation.search", "flowmusic.export", "flowmusic.limit", "data.merge", "data.intersection", "data.difference", "result.bundle", "result.export_files",
   "data.filter", "data.count", "data.select", "data.split", "flow.if", "flow.router", "flow.join",
 ] as const;
 
@@ -67,7 +67,7 @@ export interface AutomationStageDefinition {
   role: string;
   inputBindings: Array<{ name: string; from: string; port?: string }>;
   outputDefinitions: Array<{ port: string; kind: string; required: boolean }>;
-  settings: { requested: Record<string, unknown>; effective: Record<string, unknown>; origin: "scenario_default" | "automatic" | "manual" };
+  settings: { requested: Record<string, unknown>; effective: Record<string, unknown>; origin: "scenario_default" | "automatic" | "manual"; resolvedFrom?: Record<string, "run_override" | "scenario" | "shared_default"> };
   requiredForGoal: boolean;
   failurePolicy: "fail_run" | "continue";
   allowedFallbacks: string[];
@@ -94,6 +94,15 @@ export interface AutomationScenarioDefinition {
     schemaVersion: 1;
     positions: Record<string, { x: number; y: number }>;
   };
+}
+
+export const AUTOMATION_SCENARIO_PACKAGE_FORMAT = "mmss-meta-crystal-automation-scenarios" as const;
+
+/** A portable package contains definitions only; execution history and payloads are never part of it. */
+export interface AutomationScenarioPackage {
+  format: typeof AUTOMATION_SCENARIO_PACKAGE_FORMAT;
+  schemaVersion: 1;
+  scenarios: AutomationScenarioDefinition[];
 }
 
 export interface AutomationPlanDocument {
@@ -131,6 +140,7 @@ export interface AutomationArtifactPayload {
   segmentRefs: Array<{ id: string; startSeconds: number; endSeconds: number }>;
   validity: "valid" | "partial" | "invalid" | "negative";
   warnings: string[];
+  description?: Record<string, unknown>;
   data: unknown;
 }
 
@@ -148,7 +158,7 @@ export interface AutomationAdapterContext {
 }
 
 export interface AutomationAdapterResult {
-  artifacts: Array<{ kind: string; outputPort?: string; bankId?: string; modality?: string; pass?: string; modelBinding?: Record<string, unknown>; effectiveSettings?: Record<string, unknown>; segmentRefs?: Array<{ id: string; startSeconds: number; endSeconds: number }>; validity?: AutomationArtifactPayload["validity"]; warnings?: string[]; data: unknown }>;
+  artifacts: Array<{ kind: string; outputPort?: string; bankId?: string; modality?: string; pass?: string; modelBinding?: Record<string, unknown>; effectiveSettings?: Record<string, unknown>; segmentRefs?: Array<{ id: string; startSeconds: number; endSeconds: number }>; validity?: AutomationArtifactPayload["validity"]; warnings?: string[]; description?: Record<string, unknown>; data: unknown }>;
   metrics?: Record<string, unknown>;
   warnings?: string[];
   assessment?: string;

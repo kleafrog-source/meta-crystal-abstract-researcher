@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { Save, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useUiText } from "@/lib/ui-i18n";
 import { briefSourceKey, isCurrentBriefSelection, type BriefImportState, type BriefSelectionIdentity, type BriefSourceIdentity } from "@/lib/am-stage-automation/brief-stage-apply";
 
 export type BriefApplyRequest = {
@@ -51,6 +53,7 @@ function sourceKeyOfSelection(selection: BriefSelectionIdentity): string {
 }
 
 export function AutomationBriefResult({ artifact, selection, selectionCurrent, currentText, targetSessionId, importState, onApply }: Props) {
+  const t = useUiText();
   const [pending, setPending] = useState<PendingApply | null>(null);
   const [staleProposal, setStaleProposal] = useState(false);
   const incomingText = artifact ? textOf(artifact.data) : null;
@@ -103,9 +106,10 @@ export function AutomationBriefResult({ artifact, selection, selectionCurrent, c
     {artifact ? <>
       <p className="mt-1 whitespace-pre-wrap text-xs" data-testid="automation-brief-text">{incomingText ?? "Unsupported Brief artifact."}</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" disabled={!valid} onClick={() => begin("ordinary")}>{alreadyApplied ? "Apply to Brief · already applied" : "Apply to Brief"}</Button>
-        {canExplicitlyReapply ? <Button size="sm" variant="outline" onClick={() => begin("confirmed-replace")}>Replace edited Brief with this artifact</Button> : null}
+        <Button size="sm" variant="outline" className="border-cyan-400/50 bg-cyan-950/30 text-cyan-100 hover:bg-cyan-900/40" disabled={!valid} onClick={() => begin("ordinary")}><span aria-hidden="true" className="mr-1 inline-grid size-4 place-items-center rounded-full bg-cyan-300 text-[10px] font-bold text-cyan-950">1</span><Upload className="mr-1 size-3.5" />{t(alreadyApplied ? "Set Work Axis Brief · already loaded" : "Set Work Axis Brief from this artifact")}</Button>
+        {canExplicitlyReapply ? <Button size="sm" variant="outline" className="border-amber-400/50 text-amber-100 hover:bg-amber-950/30" onClick={() => begin("confirmed-replace")}>{t("Replace edited Work Axis Brief with this artifact")}</Button> : null}
       </div>
+      {valid ? <p className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground"><span aria-hidden="true" className="inline-grid size-4 shrink-0 place-items-center rounded-full border border-border text-[9px]">2</span><Save className="size-3" />{t("Save the Stage session to persist this change.")}</p> : null}
       {importState ? <div className="mt-2 text-[10px] text-muted-foreground" role="status">
         {importState.manuallyEdited ? "Imported Brief · edited manually" : "Imported Brief"}
         <details className="mt-1"><summary className="cursor-pointer">Automation source details</summary><dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 font-mono">
@@ -115,8 +119,8 @@ export function AutomationBriefResult({ artifact, selection, selectionCurrent, c
       {staleProposal ? <p className="mt-2 text-xs text-amber-300" role="status">The Brief, session, or selected artifact changed. Review the updated source and target before confirming again.</p> : null}
       {pending ? <div className="fixed inset-0 z-[96] grid place-items-center bg-black/75 p-4" role="presentation">
         <section role="alertdialog" aria-modal="true" aria-labelledby="automation-brief-replace-title" className="w-full max-w-2xl space-y-3 rounded-lg border border-amber-400/40 bg-zinc-950 p-4">
-          <h2 id="automation-brief-replace-title" className="font-mono text-sm font-semibold">Replace the current Brief?</h2>
-          <p className="text-xs text-muted-foreground">This updates the working Brief only. It does not save the session or start a search.</p>
+          <h2 id="automation-brief-replace-title" className="font-mono text-sm font-semibold">{t("Replace the current Work Axis Brief?")}</h2>
+          <p className="text-xs text-muted-foreground">{t("This replaces the Work Axis Brief field. It does not save the session or start a search.")}</p>
           <div className="grid gap-3 md:grid-cols-2"><div><strong className="text-[10px]">Current Brief</strong><pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded border border-white/10 p-2 text-xs">{currentText || "(empty)"}</pre></div><div><strong className="text-[10px]">Selected artifact</strong><pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded border border-white/10 p-2 text-xs">{pending.incomingText}</pre></div></div>
           {staleProposal ? <p className="text-xs text-amber-300" role="status">The proposal was refreshed. Review the current values and confirm again.</p> : null}
           <div className="flex justify-end gap-2"><Button size="sm" variant="ghost" onClick={() => { setPending(null); setStaleProposal(false); }}>Cancel replacement</Button><Button size="sm" onClick={confirm}>Confirm replacement</Button></div>

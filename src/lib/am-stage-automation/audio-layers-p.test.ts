@@ -9,7 +9,7 @@ const P = AUTOMATION_SCENARIOS.find((scenario) => scenario.id === "am2-audio-lay
 describe("P audio layers and historical Stage target", () => {
   it("keeps eight-window retrieval banks ordered into a separate Stage-2 consensus artifact", () => {
     expect(P.stages.map((stage) => stage.actionId)).toEqual([
-      "audio.segment", "audio.clap.resolved", "spec.siglip.resolved", "stage2.client",
+      "audio.segment", "audio.clap.resolved", "spec.siglip.resolved", "stage2.client", "result.export_files",
     ]);
     expect(P.stages[0]!.settings.effective).toMatchObject({ boundaryMode: "uniform", countMode: "exact", requestedCount: 8, maximumCount: 8 });
     for (const stage of P.stages.slice(1, 3)) {

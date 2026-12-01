@@ -31,7 +31,6 @@ export async function GET(req: Request) {
       where: { type: { in: ["diamond", "DIAMOND", "Алмаз", "АЛМАЗ"] } },
     });
     const totalFavourites = await db.crystal.count({ where: { isFavourite: true } });
-    const totalPipelines = await db.pipeline.count();
 
     // Type breakdown
     const typeRows = await db.crystal.groupBy({
@@ -47,11 +46,6 @@ export async function GET(req: Request) {
       take: 12,
     });
 
-    const recentRuns = await db.pipelineRun.findMany({
-      orderBy: { startedAt: "desc" },
-      take: 5,
-      include: { pipeline: true },
-    });
 
     return NextResponse.json({
       ok: true,
@@ -60,7 +54,6 @@ export async function GET(req: Request) {
         totalEmeralds,
         totalDiamonds,
         totalFavourites,
-        totalPipelines,
         activeRuns: runningTaskCount() + runningCrystalIndexTaskCount(),
       },
       typeBreakdown,
@@ -74,14 +67,6 @@ export async function GET(req: Request) {
         complexity: c.complexity,
         counter: c.counter,
         createdAt: c.createdAt,
-      })),
-      recentRuns: recentRuns.map((r) => ({
-        id: r.id,
-        pipelineId: r.pipelineId,
-        pipelineName: r.pipeline.name,
-        status: r.status,
-        startedAt: r.startedAt,
-        finishedAt: r.finishedAt,
       })),
       sync: syncInfo,
     });

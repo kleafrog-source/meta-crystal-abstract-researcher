@@ -23,6 +23,7 @@ import {
   BackgroundVariant,
   ConnectionLineType,
   Controls,
+  MarkerType,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
@@ -270,14 +271,22 @@ function FlowCanvasInner(props: FlowCanvasProps) {
         targetHandle: edge.toPort,
         type: "smoothstep",
         animated: targetRunning, // real execution only — no fake flow
+        markerEnd: {
+          type: isDependency ? MarkerType.Arrow : MarkerType.ArrowClosed,
+          color: edgeColor(edge.dataKind, isDependency, edge.id),
+          width: 16,
+          height: 16,
+        },
         label: edge.kind === "audio-dependency" ? "audio" : edge.kind === "order" ? "порядок" : edge.dataKind,
         labelShowBg: true,
-        labelBgPadding: [4, 2],
+        labelBgPadding: [5, 3],
         labelBgBorderRadius: 4,
-        labelBgStyle: { fill: "hsl(var(--card))" },
-        labelStyle: { fill: "hsl(var(--muted-foreground))", fontSize: 9 },
+        // Theme tokens here are OKLCH, not HSL. The old hsl(var(...)) value
+        // was invalid and React Flow fell back to its black label default.
+        labelBgStyle: { fill: "#F8FAFC", stroke: "#CBD5E1", strokeWidth: 0.8 },
+        labelStyle: { fill: "#0F172A", fontSize: 10, fontWeight: 700 },
         style: {
-          stroke: edgeColor(edge.dataKind, isDependency),
+          stroke: edgeColor(edge.dataKind, isDependency, edge.id),
           strokeWidth: selection?.type === "edge" && selection.id === edge.id ? 3 : 1.75,
           strokeDasharray: isDependency ? "5 4" : undefined,
         },
@@ -510,7 +519,7 @@ function FlowCanvasInner(props: FlowCanvasProps) {
         connectionLineStyle={{ stroke: connectSource ? edgeColor(connectSource.kind === "audio" ? undefined : connectSource.kind, connectSource.kind === "audio") : "#78716c", strokeWidth: 2 }}
         fitView
         fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
-        minZoom={0.2}
+        minZoom={0.1}
         maxZoom={2}
         proOptions={{ hideAttribution: false }}
       >

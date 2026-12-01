@@ -2,6 +2,7 @@ import { AUTOMATION_ACTION_IDS, type AutomationActionId, type AutomationStageDef
 import { portsForStage, type AutomationGraph } from "@/lib/am-stage-automation/typed-graph";
 import { ACTION_SUPPORTED, AUTOMATION_SCENARIOS } from "@/lib/am-stage-automation/catalog";
 import actionMetadata from "@/lib/am-stage-automation/am2-nodeflow-action-metadata.json";
+import { GEMMA_AUDIO_DEFAULT_SETTINGS } from "@/lib/gemma-audio-settings";
 
 export type PortKind = string;
 export type Am2ActionId = AutomationActionId;
@@ -88,6 +89,34 @@ const labels: Partial<Record<AutomationActionId, string>> = {
 type ActionMetadata = (typeof actionMetadata)[number];
 const primaryEditorMetadata: ActionMetadata[] = [
   {
+    actionId: "result.export_files", title: "Save run results as files", titleRu: "Сохранить результаты Run в файлы", family: "export", category: "export", role: "Save explicitly bound result artifacts using the shared Short Text and Priority Timeline serializers.",
+    inputs: [
+      { name: "sources", kind: "record-set", required: false, multiple: true, accepts: ["parameter-bank", "brief", "flowmusic-timeline"] },
+      { name: "segmentPlan", kind: "segment-plan", required: false, accepts: ["segment-plan"] },
+    ],
+    outputs: [{ port: "result", kind: "automation-export", required: false }], needsAudio: false, needsBrief: false,
+    settings: [{ key: "forceTimeline", label: "Require Priority Timeline", type: "boolean", default: false, description: "Fail visibly when explicitly selected sources do not provide timed parameter windows." }],
+    dynamicOutputs: null, available: true, unavailableReasonRu: null,
+  } as unknown as ActionMetadata,
+  {
+    actionId: "audio.gemma.awtd", title: "Gemma audio identity search", titleRu: "Gemma · поиск идентичностей по аудио", family: "audio", category: "audio", role: "Retrieve Gemma audio parameter identities.",
+    inputs: [], outputs: [{ port: "result", kind: "parameter-bank", required: true }], needsAudio: true, needsBrief: true,
+    settings: [
+      { key: "topK", label: "Top-K", type: "number", default: GEMMA_AUDIO_DEFAULT_SETTINGS.topK, min: 1, max: 100, description: "Maximum parameter candidates returned." },
+      { key: "chunkSeconds", label: "Chunk seconds", type: "number", default: GEMMA_AUDIO_DEFAULT_SETTINGS.chunkSeconds, min: 1, max: 20, description: "Audio window size sent to Gemma." },
+      { key: "overlapSeconds", label: "Overlap seconds", type: "number", default: GEMMA_AUDIO_DEFAULT_SETTINGS.overlapSeconds, min: 0, max: 2, description: "Overlap between adjacent audio windows." },
+    ], dynamicOutputs: null, available: true, unavailableReasonRu: null,
+  } as unknown as ActionMetadata,
+  {
+    actionId: "audio.gemma.resolved", title: "Gemma audio value selection", titleRu: "Gemma · подбор значений по аудио", family: "audio", category: "audio", role: "Resolve values for the identities selected by Gemma audio.",
+    inputs: [], outputs: [{ port: "result", kind: "parameter-bank", required: true }], needsAudio: true, needsBrief: true,
+    settings: [
+      { key: "topK", label: "Top-K", type: "number", default: GEMMA_AUDIO_DEFAULT_SETTINGS.topK, min: 1, max: 100, description: "Maximum parameter candidates returned." },
+      { key: "chunkSeconds", label: "Chunk seconds", type: "number", default: GEMMA_AUDIO_DEFAULT_SETTINGS.chunkSeconds, min: 1, max: 20, description: "Audio window size sent to Gemma." },
+      { key: "overlapSeconds", label: "Overlap seconds", type: "number", default: GEMMA_AUDIO_DEFAULT_SETTINGS.overlapSeconds, min: 0, max: 2, description: "Overlap between adjacent audio windows." },
+    ], dynamicOutputs: null, available: true, unavailableReasonRu: null,
+  } as unknown as ActionMetadata,
+  {
     actionId: "audio.describe_segments.lfm3", title: "LFM3 · descriptions for selected segments", titleRu: "LFM3 · описания выбранных сегментов", family: "audio", category: "audio", role: "Describe a bounded sample of segments from a segment plan.",
     inputs: [{ name: "segmentPlan", kind: "segment-plan", required: true, multiple: false, accepts: ["segment-plan"], description: "Segment plan to sample." }],
     outputs: [{ port: "result", kind: "description", required: true }], needsAudio: false, needsBrief: false,
@@ -105,11 +134,11 @@ const primaryEditorMetadata: ActionMetadata[] = [
 ];
 const metadataByAction = new Map<string, ActionMetadata>([...actionMetadata, ...primaryEditorMetadata].map((item) => [item.actionId, item]));
 const AM2_DEMO_ACTIONS = new Set<string>([
-  "audio.clap.resolved", "audio.describe.lfm3", "audio.describe_segments.lfm3", "audio.segment", "brief.from_crystal", "brief.from_template",
+  "audio.clap.resolved", "audio.gemma.awtd", "audio.gemma.resolved", "audio.describe.lfm3", "audio.describe_segments.lfm3", "audio.segment", "brief.from_crystal", "brief.from_template",
   "data.count", "data.difference", "data.filter", "data.intersection", "data.merge", "data.select", "flow.if", "flow.join",
   "flow.router", "flowmusic.export", "llm.advisor", "spec.siglip.resolved", "stage2.client", "stage2.server",
   "text_features.build", "text.assemble", "text.gemma.awtd", "text.gemma.resolved", "text.limit", "text.qwen.resolved",
-  "vocal_allocation.search", "result.bundle",
+  "vocal_allocation.search", "result.bundle", "result.export_files",
 ]);
 const AM2_EDITOR_ACTIONS = new Set([...metadataByAction.keys()].filter((id) => AM2_DEMO_ACTIONS.has(id) && ACTION_SUPPORTED.has(id as AutomationActionId)));
 

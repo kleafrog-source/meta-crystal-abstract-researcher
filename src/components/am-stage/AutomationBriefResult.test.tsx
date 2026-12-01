@@ -36,7 +36,7 @@ describe("AutomationBriefResult", () => {
   it("applies to an empty Brief without opening replacement confirmation", () => {
     const onApply = vi.fn();
     render(<AutomationBriefResult {...props({ onApply })} />);
-    fireEvent.click(screen.getByRole("button", { name: "Apply to Brief" }));
+    fireEvent.click(screen.getByRole("button", { name: "Задать Brief Work Axis из этого artifact" }));
     expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ mode: "ordinary", expectedText: "", expectedSessionId: "session-1", selection }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
@@ -44,7 +44,7 @@ describe("AutomationBriefResult", () => {
   it("requires confirmation for nonempty replacement and cancel leaves state untouched", () => {
     const onApply = vi.fn();
     render(<AutomationBriefResult {...props({ currentText: "Current Brief", onApply })} />);
-    fireEvent.click(screen.getByRole("button", { name: "Apply to Brief" }));
+    fireEvent.click(screen.getByRole("button", { name: "Задать Brief Work Axis из этого artifact" }));
     expect(screen.getByRole("alertdialog").textContent).toContain("Current Brief");
     expect(screen.getByRole("alertdialog").textContent).toContain("Generated Brief");
     fireEvent.click(screen.getByRole("button", { name: "Cancel replacement" }));
@@ -55,7 +55,7 @@ describe("AutomationBriefResult", () => {
   it("confirms replacement only while target session, text, and selected source are unchanged", () => {
     const onApply = vi.fn();
     const view = render(<AutomationBriefResult {...props({ currentText: "Current Brief", onApply })} />);
-    fireEvent.click(screen.getByRole("button", { name: "Apply to Brief" }));
+    fireEvent.click(screen.getByRole("button", { name: "Задать Brief Work Axis из этого artifact" }));
     view.rerender(<AutomationBriefResult {...props({ currentText: "Edited while dialog open", onApply })} />);
     fireEvent.click(screen.getByRole("button", { name: "Confirm replacement" }));
     expect(onApply).not.toHaveBeenCalled();
@@ -69,7 +69,7 @@ describe("AutomationBriefResult", () => {
   it("refreshes the pending source after artifact or session selection changes", () => {
     const onApply = vi.fn();
     const view = render(<AutomationBriefResult {...props({ currentText: "Current Brief", onApply })} />);
-    fireEvent.click(screen.getByRole("button", { name: "Apply to Brief" }));
+    fireEvent.click(screen.getByRole("button", { name: "Задать Brief Work Axis из этого artifact" }));
     const nextArtifact: BriefViewArtifact = { ...artifact, artifactId: "artifact-2", data: { text: "New selected Brief" } };
     const nextSelection = { ...selection, artifactId: "artifact-2" };
     view.rerender(<AutomationBriefResult {...props({ artifact: nextArtifact, selection: nextSelection, currentText: "Current Brief changed", targetSessionId: "session-2", onApply })} />);
@@ -84,15 +84,15 @@ describe("AutomationBriefResult", () => {
   it("offers intentional replacement after edit but preserves the source on ordinary repeat", () => {
     const onApply = vi.fn();
     render(<AutomationBriefResult {...props({ currentText: "My edit", importState: applied, onApply })} />);
-    fireEvent.click(screen.getByRole("button", { name: /Apply to Brief/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Brief Work Axis уже загружен" }));
     expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ mode: "ordinary" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Replace edited Brief with this artifact" }));
+    fireEvent.click(screen.getByRole("button", { name: "Заменить изменённый Brief Work Axis этим artifact" }));
     expect(screen.getByRole("alertdialog")).not.toBeNull();
   });
 
   it("does not offer Apply for an invalid or stale artifact selection", () => {
     render(<AutomationBriefResult {...props({ selectionCurrent: false })} />);
-    expect((screen.getByRole("button", { name: "Apply to Brief" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Задать Brief Work Axis из этого artifact" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

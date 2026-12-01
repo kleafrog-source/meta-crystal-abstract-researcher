@@ -77,7 +77,9 @@ describe("generateReverseQuery request provenance", () => {
     expect(first.request_diagnostics.messageSha256).not.toBe(second.request_diagnostics.messageSha256);
     expect(first.request_diagnostics).toMatchObject({ provider: "freellmapi", requestedModel: "auto", actualModel: "provider-route/model-x", credentialsPersisted: false });
     expect(chat.mock.calls[0][1].system).toContain("only when you can provide a genuine Russian version");
-    expect(first.request_diagnostics.requestPayload?.messages[0]).toMatchObject({ role: "system" });
+    expect(chat.mock.calls[0][1].system).toContain("must be plain JSON strings, never nested objects or arrays");
+    expect(first.request_diagnostics.promptRouteVersion).toBe("reverse-query-v4");
+    expect(first.request_diagnostics).not.toHaveProperty("requestPayload");
     expect(chat).toHaveBeenCalledTimes(2);
   });
 

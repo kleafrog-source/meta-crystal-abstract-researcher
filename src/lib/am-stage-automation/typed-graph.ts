@@ -51,7 +51,12 @@ const R_PORTS: Partial<Record<AutomationStageDefinition["actionId"], { inputs: A
   "flowmusic.export": { inputs: [
     { id: "segmentPlan", kind: "segment-plan", required: true },
     { id: "banks", kind: "parameter-bank", required: true, multiple: true },
-  ], outputs: [{ id: "result", kind: "flowmusic-timeline", required: true }] },
+  ], outputs: [{ id: "result", kind: "flowmusic-timeline", required: true }, { id: "original", kind: "flowmusic-timeline", required: false }] },
+  "flowmusic.limit": { inputs: [{ id: "input", kind: "flowmusic-timeline", required: true }], outputs: [{ id: "result", kind: "flowmusic-timeline", required: true }, { id: "intermediate", kind: "flowmusic-timeline", required: false }] },
+  "result.export_files": { inputs: [
+    { id: "sources", kind: "record-set", required: false, multiple: true, accepts: ["parameter-bank", "brief", "flowmusic-timeline"] },
+    { id: "segmentPlan", kind: "segment-plan", required: false, accepts: ["segment-plan"] },
+  ], outputs: [{ id: "result", kind: "automation-export", required: false }] },
   "audio.describe_segments.lfm3": { inputs: [{ id: "segmentPlan", kind: "segment-plan", required: true }], outputs: [{ id: "result", kind: "description", required: true }] },
   "audio.describe_gaps.lfm3": { inputs: [{ id: "segmentPlan", kind: "segment-plan", required: true }, { id: "anchors", kind: "natural-description", required: true }], outputs: [{ id: "result", kind: "gap-descriptions", required: true }] },
   "brief.from_template": { inputs: [], outputs: [{ id: "result", kind: "brief", required: true }] },
@@ -87,7 +92,8 @@ const R_PORTS: Partial<Record<AutomationStageDefinition["actionId"], { inputs: A
   "stage2.client": { inputs: [], outputs: [{ id: "result", kind: "parameter-bank", required: true }] },
   "result.bundle": { inputs: [
     { id: "source", kind: "parameter-bank", required: false, multiple: true, accepts: ["parameter-bank"] },
-    { id: "description", kind: "description", required: false, multiple: true, accepts: ["description", "gap-descriptions", "transcription"] },
+    { id: "description", kind: "description", required: false, multiple: true, accepts: ["description", "natural-description", "gap-descriptions", "transcription"] },
+    { id: "export", kind: "automation-export", required: false, multiple: true, accepts: ["automation-export"] },
   ], outputs: [{ id: "result", kind: "run-bundle", required: true }] },
   "data.merge": {
     inputs: [{ id: "sources", kind: "parameter-bank", required: true, multiple: true, accepts: ["parameter-bank", "record-set", "brief", "text"] }],
@@ -105,9 +111,9 @@ const R_PORTS: Partial<Record<AutomationStageDefinition["actionId"], { inputs: A
   "data.count": { inputs: [{ id: "input", kind: "parameter-bank", required: true, accepts: ["parameter-bank", "record-set"] }], outputs: [{ id: "result", kind: "record-set", required: true }] },
   "data.select": { inputs: [{ id: "input", kind: "parameter-bank", required: true, accepts: ["parameter-bank", "record-set", "text-feature-snapshot", "brief", "text"] }], outputs: [{ id: "result", kind: "record-set", required: true }] },
   "data.split": { inputs: [{ id: "input", kind: "parameter-bank", required: true, accepts: ["parameter-bank", "record-set"] }], outputs: [] },
-  "flow.if": { inputs: [{ id: "input", kind: "parameter-bank", required: true }], outputs: [{ id: "then", kind: "parameter-bank", required: false }, { id: "else", kind: "parameter-bank", required: false }, { id: "decision", kind: "decision", required: true }] },
+  "flow.if": { inputs: [{ id: "input", kind: "parameter-bank", required: true, accepts: ["parameter-bank", "flowmusic-timeline"] }], outputs: [{ id: "then", kind: "parameter-bank", required: false }, { id: "else", kind: "parameter-bank", required: false }, { id: "decision", kind: "decision", required: true }] },
   "flow.router": { inputs: [{ id: "input", kind: "parameter-bank", required: true }], outputs: [] },
-  "flow.join": { inputs: [{ id: "inputs", kind: "parameter-bank", required: true, multiple: true, accepts: ["parameter-bank", "record-set", "brief", "text"] }], outputs: [] },
+  "flow.join": { inputs: [{ id: "inputs", kind: "parameter-bank", required: true, multiple: true, accepts: ["parameter-bank", "record-set", "brief", "text"] }], outputs: [{ id: "result", kind: "parameter-bank", required: true }] },
 };
 
 export function portsForAction(actionId: AutomationStageDefinition["actionId"]) {
@@ -128,7 +134,7 @@ export function portsForStage(stage: AutomationStageDefinition, allStages: Autom
   if (stage.actionId === "text_features.build") {
     return { ...ports, inputs: stage.inputBindings.filter((binding) => binding.port !== "order").map((binding) => binding.name === "segmentPlan"
       ? { id: binding.name, kind: "segment-plan", required: true }
-      : { id: binding.name, kind: "parameter-bank", required: true, accepts: ["parameter-bank"] }) };
+      : { id: binding.name, kind: "parameter-bank", required: !stage.inputBindings.some((candidate) => candidate.name === binding.name && candidate.from.startsWith("stage:") && allStages.find((item) => item.stageId === candidate.from.slice(6))?.actionId === "audio.gemma.awtd"), accepts: ["parameter-bank"] }) };
   }
   if (stage.actionId === "brief.combine_segment_texts") {
     const sources = stage.inputBindings.filter((binding) => binding.port !== "order" && binding.name.startsWith("source"));
@@ -149,6 +155,13 @@ export function portsForStage(stage: AutomationStageDefinition, allStages: Autom
     const perSegment = stage.settings.effective.perSegmentResults === true;
     return { ...ports, inputs: ports.inputs.map((input) => input.id === "segmentPlan" ? { ...input, required: perSegment } : input) };
   }
+  if (stage.actionId === "flow.if") {
+    const binding = stage.inputBindings.find((item) => item.name === "input" && item.from.startsWith("stage:"));
+    const source = binding ? allStages.find((candidate) => candidate.stageId === binding.from.slice(6)) : undefined;
+    const kind = source?.outputDefinitions.find((output) => output.port === (binding?.port ?? "result"))?.kind ?? "parameter-bank";
+    return { inputs: [{ id: "input", kind, required: true, accepts: ["parameter-bank", "flowmusic-timeline"] }], outputs: [{ id: "then", kind, required: false }, { id: "else", kind, required: false }, { id: "decision", kind: "decision", required: true }] };
+  }
+  if (stage.actionId === "flowmusic.export") return { ...ports, outputs: stage.outputDefinitions.map((output) => ({ id: output.port, kind: output.kind, required: output.required })) };
   if (stage.actionId === "stage2.client") {
     return { ...ports, inputs: stage.inputBindings.filter((binding) => binding.port !== "order").map((binding): AutomationPortSpec => ({ id: binding.name, kind: "parameter-bank", required: true, accepts: ["parameter-bank"] })) };
   }
@@ -197,10 +210,12 @@ export function inputBindingNamesForConnection(
   if (targetAction === "text.gemma.resolved" && sourceAction === "text.gemma.awtd") return ["identityBank", "identityBankB"];
   if (targetAction === "text.limit") return ["text"];
   if (targetAction === "text.assemble") return ["parts"];
-  if (["flow.if", "flow.router", "data.filter", "data.count", "data.split", "data.select"].includes(targetAction)) return ["input"];
+  if (["flow.if", "flow.router", "data.filter", "data.count", "data.split", "data.select", "flowmusic.limit"].includes(targetAction)) return ["input"];
   if (targetAction === "flow.join") return ["inputs"];
   if (targetAction === "result.bundle" && sourceKind === "parameter-bank") return ["source"];
-  if (targetAction === "result.bundle" && ["description", "gap-descriptions", "transcription"].includes(String(sourceKind))) return ["description"];
+  if (targetAction === "result.bundle" && sourceKind === "automation-export") return ["export"];
+  if (targetAction === "result.export_files") return sourceKind === "segment-plan" ? ["segmentPlan"] : ["sources"];
+  if (targetAction === "result.bundle" && ["description", "natural-description", "gap-descriptions", "transcription"].includes(String(sourceKind))) return ["description"];
   if (targetAction === "flowmusic.export") return [sourceKind === "segment-plan" ? "segmentPlan" : "banks"];
   if (targetAction === "llm.advisor") return ["steps"];
   if (["text.qwen.resolved", "text.gemma.awtd", "text.gemma.resolved", "audio.gemma.awtd", "audio.gemma.resolved", "stage2.server", "vocal_allocation.search"].includes(targetAction)

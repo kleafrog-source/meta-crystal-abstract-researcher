@@ -14,7 +14,6 @@ import { Progress } from "@/components/ui/progress";
 import {
   Gem,
   Sparkles,
-  Workflow,
   Activity,
   RefreshCw,
   Play,
@@ -35,7 +34,6 @@ interface DashboardData {
     totalEmeralds: number;
     totalDiamonds: number;
     totalFavourites: number;
-    totalPipelines: number;
     activeRuns: number;
   };
   typeBreakdown: Record<string, number>;
@@ -49,14 +47,6 @@ interface DashboardData {
     complexity: number | null;
     counter: number;
     createdAt: string;
-  }>;
-  recentRuns: Array<{
-    id: string;
-    pipelineId: string;
-    pipelineName: string;
-    status: string;
-    startedAt: string;
-    finishedAt: string | null;
   }>;
 }
 
@@ -181,12 +171,6 @@ export function Dashboard({ onNavigate }: DashboardProps) {
             accent="amber"
           />
           <StatCard
-            label="Пайплайнов"
-            value={stats.totalPipelines}
-            icon={<Workflow className="h-4 w-4" />}
-            accent="violet"
-          />
-          <StatCard
             label="Активных задач"
             value={stats.activeRuns}
             icon={<Activity className="h-4 w-4" />}
@@ -297,41 +281,11 @@ export function Dashboard({ onNavigate }: DashboardProps) {
           </Card>
         </div>
 
-        {/* Recent runs */}
-        {data.recentRuns.length > 0 && (
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm flex items-center gap-2">
-                <Workflow className="h-4 w-4 text-violet-400" />
-                Последние запуски пайплайнов
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="divide-y divide-border">
-                {data.recentRuns.map((r) => (
-                  <div
-                    key={r.id}
-                    className="px-4 py-2.5 flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <RunStatusBadge status={r.status} />
-                      <span className="text-sm truncate">{r.pipelineName}</span>
-                    </div>
-                    <span className="text-[11px] text-muted-foreground">
-                      {new Date(r.startedAt).toLocaleString("ru-RU")}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
         {/* Quick actions */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <QuickAction
-            title="Сгенерировать пайплайн"
-            description="Опишите цель — LLM построит JSON-схему"
+            title="Открыть LLM-чат"
+            description="Задайте вопрос по локальной базе знаний"
             icon={<Brain className="h-4 w-4" />}
             onClick={() => onNavigate("chat")}
           />
@@ -405,25 +359,6 @@ function CrystalTypeBadge({ type }: { type: string }) {
       className={`inline-flex items-center justify-center h-7 px-2 rounded text-[10px] font-mono font-semibold border ${cls} shrink-0`}
     >
       {type.length > 8 ? type.slice(0, 8) : type}
-    </span>
-  );
-}
-
-function RunStatusBadge({ status }: { status: string }) {
-  const colors: Record<string, string> = {
-    running: "bg-emerald-500/15 text-emerald-300",
-    completed: "bg-cyan-500/15 text-cyan-300",
-    failed: "bg-rose-500/15 text-rose-300",
-    cancelled: "bg-muted text-muted-foreground",
-    pending: "bg-amber-500/15 text-amber-300",
-  };
-  const cls = colors[status] ?? colors.pending;
-  return (
-    <span
-      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${cls}`}
-    >
-      <span className="h-1 w-1 rounded-full bg-current" />
-      {status}
     </span>
   );
 }

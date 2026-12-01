@@ -109,4 +109,31 @@ describe("Brief provider request replay safety", () => {
     await expect(executeAutomationAction(stage, makeContext(persisted, []))).rejects.toBeInstanceOf(NodeOutcomeUnknownError);
     expect(provider.chat).not.toHaveBeenCalled();
   });
+
+  it("allows a separately authorized Brief retry cycle with a visible maximum of five attempts", async () => {
+    const firstCycle: Array<Record<string, unknown>> = [];
+    provider.chat.mockRejectedValueOnce(new TypeError("first cycle timed out"));
+    await expect(executeAutomationAction(stage, makeContext([], firstCycle))).rejects.toBeInstanceOf(NodeOutcomeUnknownError);
+    const retryCheckpoint = {
+      ...(firstCycle.at(-1) ?? {}),
+      status: "failed",
+      cycleAttemptsUsed: 0,
+      cycleElapsedMs: 0,
+      explicitRetryCycle: true,
+      explicitRetryLimit: 5,
+    };
+    expect(retryCheckpoint).toMatchObject({ nodeKey: "brief.combine_segment_texts:level-0:chunk-1", explicitRetryCycle: true, explicitRetryLimit: 5 });
+    provider.chat.mockReset();
+    provider.chat
+      .mockRejectedValueOnce(new TypeError("temporary connection reset"))
+      .mockResolvedValueOnce({ text: "Recovered Brief.", provider: provider.id, model: "fixture-model", requestedModel: "fixture-model" });
+    const persisted: Array<Record<string, unknown>> = [];
+
+    const result = await executeAutomationAction(stage, makeContext([retryCheckpoint], persisted));
+
+    expect(provider.chat).toHaveBeenCalledTimes(2);
+    expect(persisted[0]).toMatchObject({ status: "request_started", explicitRetryCycle: false, attemptsUsed: 2, cycleAttemptsUsed: 1 });
+    expect(persisted.at(-1)).toMatchObject({ status: "succeeded", attemptsUsed: 3, cycleAttemptsUsed: 2, requestDiagnostics: { replayPolicy: "repeatable", explicitRetryLimit: 5 } });
+    expect(result.artifacts[0].kind).toBe("brief");
+  });
 });

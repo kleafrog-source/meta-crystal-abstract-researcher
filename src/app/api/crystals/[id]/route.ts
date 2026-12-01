@@ -39,13 +39,11 @@ export async function GET(
         operators: safeParse(crystal.operatorsJson, []),
         metrics: safeParse(crystal.metricsJson, {}),
         reasons: safeParse(crystal.reasonsJson, []),
-        metadata: safeParse(crystal.metadataJson, {}),
+        metadata: withoutLegacyMetadata(safeParse(crystal.metadataJson, {})),
         llmMicroNote:
           typeof fullFile?.llm_micro_note === "string" ? fullFile.llm_micro_note : null,
         vectorDirection:
           typeof fullFile?.vector_direction === "string" ? fullFile.vector_direction : null,
-        ghostCoordinate: readGhostMetadata(crystal.metadataJson).ghostCoordinate,
-        ghostTrajectory: readGhostMetadata(crystal.metadataJson).ghostTrajectory,
         mutationProbabilities: Array.isArray(fullFile?.mutation_probabilities)
           ? fullFile.mutation_probabilities.map(String)
           : [],
@@ -53,7 +51,7 @@ export async function GET(
           typeof fullFile?.llm_synthesis_reasoning === "string"
             ? fullFile.llm_synthesis_reasoning
             : null,
-        fullFile,
+        fullFile: fullFile ? withoutLegacyMetadata(fullFile) : null,
       },
     });
   } catch (e) {
@@ -111,10 +109,7 @@ function safeParse<T>(s: string | null, fallback: T): T {
   }
 }
 
-function readGhostMetadata(metadataJson: string | null) {
-  const parsed = safeParse<Record<string, unknown>>(metadataJson, {});
-  return {
-    ghostCoordinate: parsed.ghostCoordinate ?? null,
-    ghostTrajectory: parsed.ghostTrajectory ?? null,
-  };
+function withoutLegacyMetadata<T extends Record<string, unknown>>(value: T): T {
+  const { ghostCoordinate: _ghostCoordinate, ghostTrajectory: _ghostTrajectory, metis: _metis, ...clean } = value;
+  return clean as T;
 }

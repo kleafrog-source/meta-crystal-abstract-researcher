@@ -4,8 +4,6 @@
  *
  * Used by:
  *   - /api/generate/start
- *   - /api/pipelines/[id]/run
- *   - /api/enrich
  *   - /api/import/preview, /api/import/apply
  *   - /api/crystals (list/get) for fallback reads
  */
@@ -40,13 +38,12 @@ const PROJECT_ROOT = resolveProjectRoot();
 const SIDECAR_PATH = join(PROJECT_ROOT, "python_engine", "sidecar.py");
 const TEMP_DIR = join(PROJECT_ROOT, "data", ".temp");
 const PROFILES_DIR = join(PROJECT_ROOT, "data", "profiles");
-const PIPELINES_DIR = join(PROJECT_ROOT, "data", "pipelines");
 const PYTHON_CMD =
   process.platform === "win32"
     ? (process.env.PYTHON ?? "python")
     : (process.env.PYTHON ?? "python3");
 
-for (const d of [TEMP_DIR, PROFILES_DIR, PIPELINES_DIR]) {
+for (const d of [TEMP_DIR, PROFILES_DIR]) {
   if (!existsSync(d)) mkdirSync(d, { recursive: true });
 }
 

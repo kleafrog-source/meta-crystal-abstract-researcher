@@ -4,7 +4,7 @@ export interface NodeRetryOptions {
   maxElapsedMs: number;
   perAttemptTimeoutMs: number;
   /** Use only when repeating the operation could duplicate a provider-side effect or cost. */
-  retryMode?: "repeatable" | "at_most_once";
+  retryMode?: "repeatable" | "at_most_once" | "transient_http_once";
   initialAttempts?: number;
   initialElapsedMs?: number;
   random?: () => number;
@@ -21,10 +21,15 @@ export class NodeRequestError extends Error {
 }
 
 export class NodeOutcomeUnknownError extends NodeRequestError {
-  constructor(message = "Provider request outcome is unknown; automatic replay is blocked. Start a new Run to make another explicit request.") {
-    super(message, undefined, undefined, "network");
+  constructor(message = "Provider request outcome is unknown; automatic replay is blocked. Start a new Run to make another explicit request.", source?: NodeRequestError) {
+    super(message, source?.status, source?.retryAfterMs, source?.category ?? "network", source?.diagnostics);
     this.name = "NodeOutcomeUnknownError";
   }
+}
+
+function isTransientHttpFailure(error: unknown): error is NodeRequestError {
+  if (!(error instanceof NodeRequestError) || error.category !== "http" || error.status === undefined) return false;
+  return error.status === 408 || error.status === 425 || error.status === 429 || error.status >= 500;
 }
 
 /** Prevent replay after a request may have reached a provider in an earlier process. */
@@ -98,7 +103,13 @@ export async function withNodeRetries<T>(operation: (signal: AbortSignal) => Pro
       if (signal.aborted) error = attemptTimeoutError();
       if (options.retryMode === "at_most_once") {
         const requestError = error as NodeRequestError;
-        throw new NodeOutcomeUnknownError(`${requestError.message} Automatic replay is blocked; start a new Run to make another explicit request.`);
+        throw new NodeOutcomeUnknownError(`${requestError.message} Automatic replay is blocked; start a new Run to make another explicit request.`, requestError);
+      }
+      if (options.retryMode === "transient_http_once" && !isTransientHttpFailure(error)) {
+        if (error instanceof NodeRequestError && error.category === "network") {
+          throw new NodeOutcomeUnknownError(`${error.message} Automatic replay is blocked; start a new Run to make another explicit request.`, error);
+        }
+        throw error;
       }
       if (!retryableNodeError(error) || attempt >= maxAttempts) throw error;
       const elapsed = elapsedBefore + Date.now() - started;

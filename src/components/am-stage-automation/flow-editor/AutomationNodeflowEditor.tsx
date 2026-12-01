@@ -10,6 +10,7 @@ import { ACTION_SUPPORTED } from "@/lib/am-stage-automation/catalog";
 import { removeDraftStage, updateMergeSourceBinding, validateUserScenarioDefinition } from "@/lib/am-stage-automation/scenario-editor";
 import { validateFlowCondition } from "@/lib/am-stage-automation/control-flow";
 import { applyNodeflowParameter } from "./parameters";
+import { layoutAutomationGraph } from "./auto-layout";
 import { FlowCanvas } from "./FlowCanvas";
 import { actionSpec, canConnect, graphForCanvas, normalizeEditorLayout, PALETTE_ORDER, portsForEditorStage, removeEditorEdgeBinding, validateEditorConnections, type EditorSelection, type EditorSettingSpec } from "./adapter";
 
@@ -96,7 +97,11 @@ function moveMergeInput(stage: AutomationStageDefinition, index: number, delta: 
 
 export function AutomationNodeflowEditor({ scenario, editable, layout, title: initialTitle, templateVariablesText: initialVariables, onCreateCopy, onChange, onSave, onPreview, previewReady }: AutomationNodeflowEditorProps) {
   const [stages, setStages] = useState(() => scenario.stages.map((stage) => structuredClone(stage)));
-  const [positions, setPositions] = useState<Layout>(() => normalizeEditorLayout(scenario.stages, layout, graphForCanvas(buildAutomationGraph(scenario.stages), scenario.stages)));
+  const [positions, setPositions] = useState<Layout>(() => {
+    const initialGraph = graphForCanvas(buildAutomationGraph(scenario.stages), scenario.stages);
+    const saved = normalizeEditorLayout(scenario.stages, layout, initialGraph);
+    return layout && Object.keys(layout).length ? saved : layoutAutomationGraph(initialGraph, scenario.stages);
+  });
   const [title, setTitle] = useState(initialTitle);
   const [templateVariablesText, setTemplateVariablesText] = useState(initialVariables);
   const [selection, setSelection] = useState<EditorSelection | null>(null);
@@ -104,6 +109,7 @@ export function AutomationNodeflowEditor({ scenario, editable, layout, title: in
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState("");
   const [parameterError, setParameterError] = useState("");
+  const [fitNonce, setFitNonce] = useState(0);
   const [jsonDraftValues, setJsonDraftValues] = useState<Record<string, string>>({});
   const undoRef = useRef<EditorDraft[]>([]);
   const redoRef = useRef<EditorDraft[]>([]);
@@ -142,6 +148,14 @@ export function AutomationNodeflowEditor({ scenario, editable, layout, title: in
 
   const snapshot = (): EditorDraft => structuredClone({ ...currentRef.current, positions: canvasPositions });
   const recordChange = () => { undoRef.current.push(snapshot()); redoRef.current = []; };
+  const arrangeAutomatically = () => {
+    if (editable) {
+      recordChange();
+      setDirty(true);
+    }
+    setPositions(layoutAutomationGraph(canvasGraph, stages));
+    setFitNonce((value) => value + 1);
+  };
   const setDraftStages = (update: (current: AutomationStageDefinition[]) => AutomationStageDefinition[]) => {
     recordChange();
     setDirty(true);
@@ -270,7 +284,12 @@ export function AutomationNodeflowEditor({ scenario, editable, layout, title: in
         {editable && PALETTE_ORDER.map((actionId) => <Button key={actionId} size="sm" variant="outline" onClick={() => addNode(actionId)}>＋ {actionSpec(actionId).title}</Button>)}
       </div>
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="h-[560px] min-h-[440px] overflow-hidden rounded-md border border-border bg-background">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[10px] text-muted-foreground">Поток слева направо · узлы можно перемещать вручную</p>
+            <Button size="sm" variant="outline" disabled={!canvasGraph.nodes.length} onClick={arrangeAutomatically}>Авторасстановка узлов</Button>
+          </div>
+          <div className="h-[min(78vh,960px)] min-h-[600px] overflow-hidden rounded-md border border-border bg-background">
           <FlowCanvas
             graph={canvasGraph}
             positions={canvasPositions}
@@ -280,7 +299,7 @@ export function AutomationNodeflowEditor({ scenario, editable, layout, title: in
             assetLabel={null}
             briefLabel={null}
             focusRequest={null}
-            fitNonce={0}
+            fitNonce={fitNonce}
             validationErrors={connectionIssues}
             onSelect={setSelection}
             onMoveNode={(nodeId, position) => { setDirty(true); setPositions((current) => ({ ...current, [nodeId]: position })); }}
@@ -294,6 +313,7 @@ export function AutomationNodeflowEditor({ scenario, editable, layout, title: in
             onUndo={undo}
             onRedo={redo}
           />
+          </div>
         </div>
         <aside className="space-y-3 rounded-md border border-border/70 p-3" aria-label="Инспектор узла">
           {selectedStage ? <>

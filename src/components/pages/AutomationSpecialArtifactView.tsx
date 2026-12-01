@@ -14,6 +14,14 @@ export function AutomationSpecialArtifactView({ actionId, kind, data, artifactId
   artifactId: string;
   inputRefs: string[];
 }) {
+  const exportFile = data && typeof data === "object" && !Array.isArray(data) && (data as { schema?: unknown }).schema === "automation_export_file_v1"
+    ? data as { fileName?: unknown; format?: unknown; content?: unknown }
+    : null;
+  const exportWarning = data && typeof data === "object" && !Array.isArray(data) && (data as { schema?: unknown }).schema === "automation_export_warning_v1"
+    ? data as { message?: unknown }
+    : null;
+  if (exportFile) return <section className="mt-2 space-y-1 rounded border border-emerald-400/30 bg-emerald-950/10 p-2" aria-label="Automation export file"><strong className="text-[10px]">{String(exportFile.fileName ?? "Export file")} · {String(exportFile.format ?? "file")}</strong><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words text-[10px]">{typeof exportFile.content === "string" ? exportFile.content : "No file content."}</pre></section>;
+  if (exportWarning) return <p role="status" className="mt-2 rounded border border-amber-400/30 bg-amber-950/10 p-2 text-[10px] text-amber-200">{String(exportWarning.message ?? "Export could not be created.")}</p>;
   const view = projectSpecialAutomationArtifact(actionId, kind, data);
   const valueSelectionAction = ["text.qwen.resolved", "text.gemma.awtd", "text.gemma.resolved", "audio.gemma.awtd", "audio.gemma.resolved"].includes(actionId);
   const selectionRows: Array<Record<string, unknown> & { technical_name: string }> = Array.isArray(data)

@@ -1,5 +1,6 @@
 import { AM_STAGE_AUTOMATION_PRESETS } from "@/lib/am-stage-automation-library";
 import { LEGACY_ACTION_IDS, type AutomationActionId, type AutomationScenarioDefinition, type AutomationStageDefinition } from "./contracts";
+import { applyScenarioExportPolicy } from "./scenario-export-policy";
 
 const supported = new Set<AutomationActionId>([
   "brief.from_crystal", "brief.from_template",
@@ -10,7 +11,7 @@ const supported = new Set<AutomationActionId>([
   "audio.analyze", "audio.analyze_helm", "audio.detect_indic_language", "audio.assess_vocal_timbre", "vocal_allocation.search",
   "text_features.build", "text_features.compare_rankings", "text_features.describe_llm", "text_features.reverse_query", "llm.advisor",
   "brief.combine_segment_texts", "data.merge", "data.intersection", "data.difference",
-  "data.filter", "data.count", "data.select", "data.split", "flow.if", "flow.router", "flow.join", "flowmusic.export", "result.bundle",
+  "data.filter", "data.count", "data.select", "data.split", "flow.if", "flow.router", "flow.join", "flowmusic.export", "flowmusic.limit", "result.bundle", "result.export_files",
 ]);
 
 const capabilityByAction: Partial<Record<AutomationActionId, string>> = {
@@ -28,8 +29,8 @@ const outputKind: Record<AutomationActionId, string> = {
   "audio.clap.resolved": "parameter-bank", "spec.siglip.resolved": "parameter-bank", "audio.gemma.awtd": "parameter-bank", "audio.gemma.resolved": "parameter-bank",
   "stage2.client": "parameter-bank", "stage2.server": "parameter-bank", "audio.describe.lfm3": "description", "audio.describe_segments.lfm3": "description", "audio.describe_gaps.lfm3": "gap-descriptions", "audio.transcribe.lfm3": "transcription",
   "audio.extract_acoustics": "acoustic-analysis", "audio.detect_indic_language": "language-analysis", "audio.assess_vocal_timbre": "voice-analysis",
-  "audio.analyze_helm": "helm-analysis", "flowmusic.export": "flowmusic-timeline", "text_features.build": "text-feature-snapshot", "text_features.compare_rankings": "ranking-variants",
-  "text_features.describe_llm": "natural-description", "text_features.reverse_query": "reverse-query", "llm.advisor": "llm-advice", "brief.combine_segment_texts": "brief", "vocal_allocation.search": "vocal-allocation", "data.merge": "parameter-bank", "data.intersection": "parameter-bank", "data.difference": "parameter-bank", "data.filter": "parameter-bank", "data.count": "record-set", "data.select": "record-set", "data.split": "parameter-bank", "flow.if": "decision", "flow.router": "decision", "flow.join": "parameter-bank", "result.bundle": "run-bundle",
+  "audio.analyze_helm": "helm-analysis", "flowmusic.export": "flowmusic-timeline", "result.export_files": "automation-export", "text_features.build": "text-feature-snapshot", "text_features.compare_rankings": "ranking-variants",
+  "text_features.describe_llm": "natural-description", "text_features.reverse_query": "reverse-query", "llm.advisor": "llm-advice", "brief.combine_segment_texts": "brief", "vocal_allocation.search": "vocal-allocation", "data.merge": "parameter-bank", "data.intersection": "parameter-bank", "data.difference": "parameter-bank", "data.filter": "parameter-bank", "data.count": "record-set", "data.select": "record-set", "data.split": "parameter-bank", "flow.if": "decision", "flow.router": "decision", "flow.join": "parameter-bank", "flowmusic.limit": "flowmusic-timeline", "result.bundle": "run-bundle",
 };
 
 function makeStage(scenarioId: string, actionId: AutomationActionId, index: number, requiredForGoal = true, overrides: Partial<AutomationStageDefinition> = {}): AutomationStageDefinition {
@@ -159,18 +160,22 @@ function audioToBriefScenario() {
   const definition = scenario(
     "audio-to-brief",
     "Сборка Brief из аудио",
-    "Use Librosa beat-aligned windows, keep Gemma/CLAP/SigLIP and text evidence per fragment, combine every fragment through FreeLLMAPI, then run Qwen and server Stage-2.",
+    "Prefer Librosa beat-aligned windows where available; otherwise cover the selected range uniformly. Keep Gemma/CLAP/SigLIP and text evidence per fragment, combine every fragment through FreeLLMAPI, then run Qwen and server Stage-2.",
     "audio_to_brief_parameters",
     ["audio.segment", "audio.analyze", "audio.gemma.awtd", "audio.clap.resolved", "spec.siglip.resolved", "text_features.build", "text_features.reverse_query", "text_features.describe_llm", "brief.combine_segment_texts", "text.qwen.resolved", "stage2.server"],
     { segmentPlan: { boundaryMode: "beat", countMode: "at_most", maximumCount: 16, requestedCount: 16, intervalSeconds: 15, locked: true }, topK: 40 },
   );
   for (const stage of definition.stages) {
     if (stage.actionId === "audio.segment") {
-      stage.settings = { ...stage.settings, requested: { ...stage.settings.requested, requireBeatAlignment: true }, effective: { ...stage.settings.effective, requireBeatAlignment: true } };
+      stage.settings = { ...stage.settings, requested: { ...stage.settings.requested, requireBeatAlignment: false }, effective: { ...stage.settings.effective, requireBeatAlignment: false } };
     }
     if (["audio.gemma.awtd", "audio.clap.resolved", "spec.siglip.resolved", "text_features.build"].includes(stage.actionId)) {
       stage.settings = { ...stage.settings, requested: { ...stage.settings.requested, perSegmentResults: true }, effective: { ...stage.settings.effective, perSegmentResults: true } };
       if (stage.actionId === "audio.gemma.awtd") addDataBinding(stage, "segmentPlan", definition.stages.find((candidate) => candidate.actionId === "audio.segment"));
+    }
+    if (["audio.clap.resolved", "spec.siglip.resolved"].includes(stage.actionId)) {
+      stage.inputBindings = stage.inputBindings.filter((binding) => binding.name !== "segmentPlan");
+      addDataBinding(stage, "segmentPlan", definition.stages.find((candidate) => candidate.actionId === "audio.segment"));
     }
     const topK = stage.actionId === "audio.gemma.awtd" ? 10
       : stage.actionId === "audio.clap.resolved" ? 6
@@ -818,7 +823,7 @@ const additional: AutomationScenarioDefinition[] = [
   scenario("audio-to-parameters", "Audio → CLAP + SigLIP parameters", "Prepare bounded windows and retrieve audio and spectrogram parameter banks.", "audio_parameters", ["audio.segment", "audio.clap.resolved", "spec.siglip.resolved"], { segment: { boundaryMode: "uniform", countMode: "automatic", maximumCount: 15 } }),
   scenario("audio-to-clap", "Audio → CLAP parameters", "Prepare bounded windows and retrieve only the CLAP audio bank.", "audio_parameters", ["audio.segment", "audio.clap.resolved"], { segment: { boundaryMode: "uniform", countMode: "automatic", maximumCount: 15 } }),
   scenario("audio-to-siglip", "Audio → SigLIP parameters", "Prepare bounded windows and retrieve only the SigLIP spectrogram bank.", "audio_parameters", ["audio.segment", "spec.siglip.resolved"], { segment: { boundaryMode: "uniform", countMode: "automatic", maximumCount: 15 } }),
-  scenario("audio-to-gemma-awtd", "Audio → Gemma audio AWTD", "Search the saved audio and preserve the Gemma audio identity bank without a value pass.", "audio_parameters", ["audio.gemma.awtd"]),
+  scenario("audio-to-gemma-awtd", "Audio → Gemma audio AWTD", "Search the saved audio and preserve the Gemma audio AWTD parameter bank with explicit candidate value-selection states.", "audio_parameters", ["audio.gemma.awtd"]),
   scenario("audio-to-parameters-client-stage2", "Audio → CLAP + SigLIP → client Stage-2", "Smooth explicit audio/spectrogram frames with the client consensus algorithm.", "audio_parameters_stage2", ["audio.segment", "audio.clap.resolved", "spec.siglip.resolved", "stage2.client"], { segment: { boundaryMode: "uniform", countMode: "automatic", maximumCount: 15 } }),
   scenario("audio-and-brief", "Audio + Brief → Qwen + CLAP + SigLIP", "Use the explicit Brief with bounded audio windows and preserve each retrieval bank.", "multimodal_parameters", ["audio.segment", "text.qwen.resolved", "audio.clap.resolved", "spec.siglip.resolved"]),
   scenario("audio-and-brief-client-stage2", "Audio + Brief → banks → client Stage-2", "Retain Qwen, CLAP and SigLIP banks separately, then smooth their selected frames.", "multimodal_parameters_stage2", ["audio.segment", "text.qwen.resolved", "audio.clap.resolved", "spec.siglip.resolved", "stage2.client"]),
@@ -834,7 +839,7 @@ const additional: AutomationScenarioDefinition[] = [
   scenario("vocal-allocation", "Vocal Allocation Matrix", "Run the existing vocal allocation search and preserve its clean macro output.", "vocal_allocation", ["vocal_allocation.search"]),
 ];
 
-export const AUTOMATION_SCENARIOS: AutomationScenarioDefinition[] = [...legacy, ...additional];
+export const AUTOMATION_SCENARIOS: AutomationScenarioDefinition[] = [...legacy, ...additional].map(applyScenarioExportPolicy);
 
 export const ACTION_CAPABILITY: Partial<Record<AutomationActionId, string>> = capabilityByAction;
 export const ACTION_INDEXES: Partial<Record<AutomationActionId, string[]>> = {

@@ -8,9 +8,10 @@ import { createSequencedEvent } from "./sequenced-event";
 import { chooseBoundArtifact, filterStageOutputArtifacts } from "./artifact-binding";
 import { portsForAction, topologicalStageOrder } from "./typed-graph";
 import type { AutomationAdapterContext, AutomationArtifactPayload, AutomationExternalInputs, AutomationPlanDocument, AutomationScenarioDefinition, AutomationStageDefinition } from "./contracts";
-import { beginNodeRetryCycle, acceptSavedReverseQueryResponse } from "./reverse-query-checkpoint";
+import { beginNodeRetryCycle, acceptSavedReverseQueryResponse, isFailedReverseQueryCheckpointForSegment } from "./reverse-query-checkpoint";
 import { REVERSE_QUERY_PROMPT_VERSION } from "@/lib/cross-modal/reverse-query";
 import { applyFlowJoinPolicies, type FlowBindingState, type FlowJoinPolicy } from "./control-flow";
+import { extractParameterValueRows, parameterValueArtifactValidity, parameterValueWarning, stripUnavailableParameterDefaults, summarizeParameterValues } from "./parameter-value-diagnostics";
 
 const runtime = globalThis as typeof globalThis & { __amStageAutomationInstanceId?: string };
 const INSTANCE = runtime.__amStageAutomationInstanceId ?? (runtime.__amStageAutomationInstanceId = `${process.pid}:${randomUUID()}`);
@@ -18,6 +19,22 @@ const active = new Map<string, AbortController>();
 const initState = globalThis as typeof globalThis & { __amStageAutomationInit?: Promise<void> };
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const json = (value: string | null | undefined) => { try { return value ? JSON.parse(value) as unknown : null; } catch { return null; } };
+const TOP_K_REQUEST_ACTIONS = new Set(["audio.clap.resolved", "spec.siglip.resolved", "audio.gemma.awtd", "audio.gemma.resolved", "text.qwen.resolved", "text.gemma.awtd"]);
+function getAttemptTopKTelemetry(stage: AutomationStageDefinition, plan: AutomationPlanDocument) {
+  const requestedTopK = Number(stage.settings.requested.topK ?? plan.searchContext.topKRequested ?? NaN);
+  const effectiveTopK = Number(stage.settings.effective.topK ?? plan.searchContext.topK ?? NaN);
+  if (!Number.isFinite(requestedTopK) && !Number.isFinite(effectiveTopK)) return {};
+  const topKSource = stage.settings.resolvedFrom?.topK
+    ?? (stage.settings.origin === "scenario_default" ? "scenario" : stage.settings.origin)
+    ?? plan.searchContext.topKOrigin
+    ?? "unknown";
+  return {
+    ...(Number.isFinite(requestedTopK) ? { requestedTopK } : {}),
+    ...(Number.isFinite(effectiveTopK) ? { effectiveTopK } : {}),
+    topKSource,
+    ...(TOP_K_REQUEST_ACTIONS.has(stage.actionId) && Number.isFinite(effectiveTopK) ? { requestTopK: effectiveTopK } : {}),
+  };
+}
 
 export async function initializeAutomation() {
   if (!initState.__amStageAutomationInit) initState.__amStageAutomationInit = initializeAutomationImpl().catch((error) => { initState.__amStageAutomationInit = undefined; throw error; });
@@ -113,6 +130,26 @@ async function resolveBindings(runId: string, stage: AutomationStageDefinition, 
     if (binding.port === "order") continue;
     if (binding.from.startsWith("external:")) {
       const key = binding.from.slice("external:".length);
+      if (key === "brief" && stage.actionId === "text.assemble" && binding.name === "parts") {
+        const brief = plan.externalInputs.brief?.trim();
+        if (brief) resolved[binding.name] = { kind: "brief", actionId: "external.user-brief", artifactId: "external-user-brief", data: { text: brief } };
+        continue;
+      }
+      if (key === "selectedArtifactIds" && stage.actionId === "result.export_files" && binding.name === "sources") {
+        const ids = Array.isArray(plan.externalInputs.selectedArtifactIds) ? plan.externalInputs.selectedArtifactIds : [];
+        const selected: Array<Record<string, unknown>> = [];
+        for (const id of ids) {
+          const row = await db.automationArtifact.findUnique({ where: { id } });
+          if (!row || row.kind !== "parameter-bank") throw new Error(`Selected export source ${id} is missing or is not a parameter bank.`);
+          const payload = await readRunArtifact(row.payloadRef);
+          if (!payload || typeof payload !== "object" || Array.isArray(payload) || (payload as { schemaVersion?: unknown }).schemaVersion !== 1 || !("data" in payload)) {
+            throw new Error(`Selected export source ${id} failed Automation artifact schema validation.`);
+          }
+          selected.push({ ...(payload as Record<string, unknown>), artifactId: row.id });
+        }
+        resolved[binding.name] = selected;
+        continue;
+      }
       resolved[binding.name] = key === "audioRange" ? plan.externalInputs.audioRange : plan.externalInputs[key as keyof AutomationExternalInputs];
       continue;
     }
@@ -125,7 +162,7 @@ async function resolveBindings(runId: string, stage: AutomationStageDefinition, 
         const status = prior?.status === "failed" || prior?.status === "cancelled" || prior?.status === "interrupted" ? "failed" : prior?.status === "skipped" ? "skipped" : "missing";
         const states = resolved.__joinStates as Array<Record<string, unknown>> | undefined;
         resolved.__joinStates = [...(states ?? []), { key: `${priorStageId}#${outputPort}`, status }];
-      } else if (source?.actionId === "flow.if" || source?.actionId === "flow.router" || prior?.status === "skipped") resolved.__branchMissing = true;
+      } else if (!(stage.actionId === "result.export_files" && binding.name === "sources") && (source?.actionId === "flow.if" || source?.actionId === "flow.router" || prior?.status === "skipped")) resolved.__branchMissing = true;
       continue;
     }
     const outputDefinitions = source?.outputDefinitions ?? [];
@@ -158,7 +195,7 @@ async function resolveBindings(runId: string, stage: AutomationStageDefinition, 
       const state = { key, status, ...(status === "missing" ? { reason: "source artifact is missing" } : {}) };
       const states = resolved.__joinStates as Array<Record<string, unknown>> | undefined;
       resolved.__joinStates = [...(states ?? []), state];
-      if (source?.actionId === "flow.if" || source?.actionId === "flow.router" || prior?.status === "skipped") resolved.__branchMissing = true;
+      if (!(stage.actionId === "result.export_files" && binding.name === "sources") && (source?.actionId === "flow.if" || source?.actionId === "flow.router" || prior?.status === "skipped")) resolved.__branchMissing = true;
     }
     if (artifact && resolvedArtifact && stage.actionId === "flow.join") {
       const states = resolved.__joinStates as Array<Record<string, unknown>> | undefined;
@@ -245,8 +282,22 @@ async function executeRun(runId: string, plan: AutomationPlanDocument, inputs: A
         try {
           for (const item of result.artifacts) {
             const artifactId = createArtifactId();
+            const scenarioId = plan.scenarioRef.id;
+            const exportOrigin = scenarioId === "brief_to_stage2" ? "user-brief"
+              : scenarioId === "audio_to_brief_stage2" ? "audio-brief"
+                : scenarioId === "audio_and_brief_stage2"
+                  ? ["AQW-01", "AGW-01", "AGR-01"].includes(definition.stageId) ? "audio-brief"
+                    : ["IQW-01", "IGW-01", "IGR-01"].includes(definition.stageId) ? "user-brief"
+                      : ["S2C-01", "S2S-01"].includes(definition.stageId) ? "joint-briefs" : undefined
+                  : undefined;
             const inputRefs = [...new Set(Object.values(resolvedInputs).flatMap((value) => Array.isArray(value) ? value : [value]).flatMap((value) => value && typeof value === "object" && typeof (value as { artifactId?: unknown }).artifactId === "string" ? [(value as { artifactId: string }).artifactId] : []))];
-            const payload: AutomationArtifactPayload = { schemaVersion: 1, kind: item.kind, actionId: definition.actionId, ...(item.outputPort ? { outputPort: item.outputPort } : {}), ...(item.bankId ? { bankId: item.bankId } : {}), ...(item.modality ? { modality: item.modality } : {}), ...(item.pass ? { pass: item.pass } : {}), ...(item.modelBinding ? { modelBinding: item.modelBinding } : {}), effectiveSettings: item.effectiveSettings ?? definition.settings.effective, inputRefs, sourceAssetRefs: inputs.assetId ? [inputs.assetId] : [], ...(inputs.audioRange ? { audioRange: inputs.audioRange } : {}), segmentRefs: item.segmentRefs ?? [], validity: item.validity ?? "valid", warnings: item.warnings ?? result.warnings ?? [], data: item.data };
+            const artifactData = item.kind === "parameter-bank" ? stripUnavailableParameterDefaults(item.data) : item.data;
+            const parameterRows = item.kind === "parameter-bank" ? extractParameterValueRows(artifactData) : [];
+            const valueDiagnostics = item.kind === "parameter-bank" ? summarizeParameterValues(parameterRows, definition.actionId) : undefined;
+            const validity = item.kind === "parameter-bank" ? parameterValueArtifactValidity(parameterRows, item.validity) : item.validity ?? "valid";
+            const valueWarning = valueDiagnostics ? parameterValueWarning(valueDiagnostics) : null;
+            const warnings = [...(item.warnings ?? result.warnings ?? []), ...(valueWarning ? [valueWarning] : [])];
+            const payload: AutomationArtifactPayload = { schemaVersion: 1, kind: item.kind, actionId: definition.actionId, ...(item.outputPort ? { outputPort: item.outputPort } : {}), ...(item.bankId ? { bankId: item.bankId } : {}), ...(item.modality ? { modality: item.modality } : {}), ...(item.pass ? { pass: item.pass } : {}), ...(item.modelBinding ? { modelBinding: item.modelBinding } : {}), effectiveSettings: item.effectiveSettings ?? definition.settings.effective, inputRefs, sourceAssetRefs: inputs.assetId ? [inputs.assetId] : [], ...(inputs.audioRange ? { audioRange: inputs.audioRange } : {}), segmentRefs: item.segmentRefs ?? [], validity, warnings, description: { ...(item.description ?? {}), ...(valueDiagnostics ? { parameterValueDiagnostics: valueDiagnostics } : {}), sourceStageId: definition.stageId, ...(exportOrigin ? { origin: exportOrigin } : {}), ...(definition.actionId === "brief.combine_segment_texts" ? { origin: "audio-brief" } : {}) }, data: artifactData };
             const file = await writeRunArtifact(runId, artifactId, payload);
             persistedArtifacts.push({ id: artifactId, payload, storageRef: file.storageRef, checksum: file.checksum });
           }
@@ -257,7 +308,8 @@ async function executeRun(runId: string, plan: AutomationPlanDocument, inputs: A
             for (const { id, payload, storageRef, checksum } of persistedArtifacts) {
               await tx.automationArtifact.create({ data: { id, schemaVersion: 1, kind: payload.kind, runId, stageExecutionId: execution.id, attemptId, actionId: definition.actionId, bankId: payload.bankId ?? null, modality: payload.modality ?? null, pass: payload.pass ?? null, modelBindingJson: JSON.stringify(payload.modelBinding ?? {}), effectiveSettingsJson: JSON.stringify(payload.effectiveSettings), inputRefsJson: JSON.stringify(payload.inputRefs), sourceAssetRefsJson: JSON.stringify(payload.sourceAssetRefs), audioRangeJson: payload.audioRange ? JSON.stringify(payload.audioRange) : null, segmentRefsJson: JSON.stringify(payload.segmentRefs), validity: payload.validity, warningsJson: JSON.stringify(payload.warnings), payloadRef: storageRef, checksum } });
             }
-            await tx.automationAttempt.update({ where: { id: attemptId }, data: { status: "succeeded", finishedAt: new Date(), outputArtifactRefsJson: JSON.stringify(refs), metricsJson: JSON.stringify({ ...(result.metrics ?? {}), metricClass: definition.settings.effective.metricClass ?? null, wallDurationMs: Date.now() - executionStartedAt, workUnits: ["audio.clap.resolved", "spec.siglip.resolved", "audio.extract_acoustics", "audio.analyze"].includes(definition.actionId) ? Math.max(1, Number(plan.previewEstimates.segmentCount ?? 1)) : definition.actionId === "audio.gemma.awtd" || definition.actionId === "audio.gemma.resolved" ? Math.max(1, Math.ceil((inputs.audioRange?.durationSeconds ?? 1) / 20)) : definition.actionId.startsWith("text.") && plan.searchContext.searchMode === "transition" ? 2 : 1, inputDurationSeconds: inputs.audioRange?.durationSeconds ?? null, effectiveTopK: plan.budgetPolicies.topK ?? null, segmentCount: inputs.audioRange ? plan.previewEstimates.segmentCount ?? null : null }) } });
+            const topKTelemetry = getAttemptTopKTelemetry(definition, plan);
+            await tx.automationAttempt.update({ where: { id: attemptId }, data: { status: "succeeded", finishedAt: new Date(), outputArtifactRefsJson: JSON.stringify(refs), metricsJson: JSON.stringify({ ...(result.metrics ?? {}), ...topKTelemetry, metricClass: definition.settings.effective.metricClass ?? null, wallDurationMs: Date.now() - executionStartedAt, workUnits: ["audio.clap.resolved", "spec.siglip.resolved", "audio.extract_acoustics", "audio.analyze"].includes(definition.actionId) ? Math.max(1, Number(plan.previewEstimates.segmentCount ?? 1)) : definition.actionId === "audio.gemma.awtd" || definition.actionId === "audio.gemma.resolved" ? Math.max(1, Math.ceil((inputs.audioRange?.durationSeconds ?? 1) / 20)) : definition.actionId.startsWith("text.") && plan.searchContext.searchMode === "transition" ? 2 : 1, inputDurationSeconds: inputs.audioRange?.durationSeconds ?? null, segmentCount: inputs.audioRange ? plan.previewEstimates.segmentCount ?? null : null }) } });
             await tx.automationStageExecution.update({ where: { id: execution.id }, data: { status: "succeeded", successfulAttemptId: attemptId, outputArtifactRefsJson: JSON.stringify(refs) } });
             return true;
           }, { maxWait: 15_000, timeout: 30_000 });
@@ -276,7 +328,7 @@ async function executeRun(runId: string, plan: AutomationPlanDocument, inputs: A
         const continueAfterFailure = !stopped && definition.failurePolicy === "continue";
         const message = error instanceof Error ? error.message : String(error);
         await db.$transaction([
-          db.automationAttempt.update({ where: { id: attemptId }, data: { status: stopped ? "cancelled" : "failed", finishedAt: new Date(), errorJson: JSON.stringify({ message }), cancelReason: stopped ? "user_stop" : null, metricsJson: JSON.stringify({ metricClass: definition.settings.effective.metricClass ?? null, wallDurationMs: Date.now() - executionStartedAt, workUnits: ["audio.clap.resolved", "spec.siglip.resolved", "audio.extract_acoustics", "audio.analyze"].includes(definition.actionId) ? Math.max(1, Number(plan.previewEstimates.segmentCount ?? 1)) : definition.actionId === "audio.gemma.awtd" || definition.actionId === "audio.gemma.resolved" ? Math.max(1, Math.ceil((inputs.audioRange?.durationSeconds ?? 1) / 20)) : definition.actionId.startsWith("text.") && plan.searchContext.searchMode === "transition" ? 2 : 1, inputDurationSeconds: inputs.audioRange?.durationSeconds ?? null, segmentCount: inputs.audioRange ? plan.previewEstimates.segmentCount ?? null : null }) } }),
+          db.automationAttempt.update({ where: { id: attemptId }, data: { status: stopped ? "cancelled" : "failed", finishedAt: new Date(), errorJson: JSON.stringify({ message }), cancelReason: stopped ? "user_stop" : null, metricsJson: JSON.stringify({ ...getAttemptTopKTelemetry(definition, plan), metricClass: definition.settings.effective.metricClass ?? null, wallDurationMs: Date.now() - executionStartedAt, workUnits: ["audio.clap.resolved", "spec.siglip.resolved", "audio.extract_acoustics", "audio.analyze"].includes(definition.actionId) ? Math.max(1, Number(plan.previewEstimates.segmentCount ?? 1)) : definition.actionId === "audio.gemma.awtd" || definition.actionId === "audio.gemma.resolved" ? Math.max(1, Math.ceil((inputs.audioRange?.durationSeconds ?? 1) / 20)) : definition.actionId.startsWith("text.") && plan.searchContext.searchMode === "transition" ? 2 : 1, inputDurationSeconds: inputs.audioRange?.durationSeconds ?? null, segmentCount: inputs.audioRange ? plan.previewEstimates.segmentCount ?? null : null }) } }),
           db.automationStageExecution.update({ where: { id: execution.id }, data: { status: stopped ? "cancelled" : "failed" } }),
           db.automationRun.update({ where: { id: runId }, data: { status: stopped ? "stopped" : continueAfterFailure ? "running" : "failed", finishedAt: stopped || !continueAfterFailure ? new Date() : null, currentStageId: null, lastErrorSummary: continueAfterFailure ? null : message } }),
         ]);
@@ -367,18 +419,49 @@ export async function deleteAutomationRun(runId: string, commandId: string) {
 
 export type FailedNodeAction =
   | { kind: "reuse_saved_response"; nodeId: string }
-  | { kind: "retry_failed_node"; nodeId: string; reason: string };
+  | { kind: "retry_failed_node"; nodeId: string; reason: string }
+  | { kind: "retry_brief_synthesis"; nodeId: string; reason: string; maxAttempts: number };
 
 async function prepareFailedNodeAction(runId: string, run: { stages: Array<{ id: string; stageId: string; status: string }> }, plan: AutomationPlanDocument, action: FailedNodeAction) {
   const failedExecution = run.stages.find((stage) => stage.status === "failed");
   if (!failedExecution) throw new Error("This Run has no failed stage to recover.");
   const definition = plan.stages.find((stage) => stage.stageId === failedExecution.stageId);
-  if (definition?.actionId !== "text_features.reverse_query") throw new Error("The explicit node recovery action is limited to a failed Reverse Query stage.");
+  if (action.kind === "retry_brief_synthesis") {
+    if (definition?.actionId !== "brief.combine_segment_texts") throw new Error("Explicit Brief retry is limited to a failed Brief synthesis stage.");
+    if (!Number.isInteger(action.maxAttempts) || action.maxAttempts < 1 || action.maxAttempts > 5) throw new Error("Brief retry limit must be between 1 and 5 attempts.");
+    if (action.reason.trim().length < 10 || action.reason.length > 500) throw new Error("Enter a retry reason between 10 and 500 characters.");
+    const checkpointRows = await db.automationArtifact.findMany({ where: { runId, stageExecutionId: failedExecution.id, kind: "automation-node-checkpoint" }, orderBy: { createdAt: "asc" } });
+    const pairs = await Promise.all(checkpointRows.map(async (row) => ({ row, payload: await readRunArtifact(row.payloadRef) as AutomationArtifactPayload })));
+    const match = pairs.filter(({ payload }) => {
+      const data = payload?.data as Record<string, unknown> | undefined;
+      return data?.segmentId === action.nodeId && typeof data.nodeKey === "string" && data.nodeKey.startsWith("brief.combine_segment_texts:") && ["failed", "outcome_unknown", "stopped"].includes(String(data.status));
+    }).slice(-1)[0];
+    if (!match) throw new Error(`Failed Brief synthesis node '${action.nodeId}' was not found in saved checkpoints.`);
+    const checkpoint = match.payload.data as Record<string, unknown>;
+    const retryCycles = Array.isArray(checkpoint.retryCycles) ? checkpoint.retryCycles : [];
+    const cycleNumber = retryCycles.length + 2;
+    const data = {
+      ...checkpoint,
+      status: "failed",
+      cycleAttemptsUsed: 0,
+      cycleElapsedMs: 0,
+      explicitRetryCycle: true,
+      explicitRetryLimit: action.maxAttempts,
+      retryReason: action.reason.trim(),
+      currentRetryCycle: cycleNumber,
+      retryCycles: [...retryCycles, { cycleNumber, startedAt: new Date().toISOString(), reason: action.reason.trim(), retryLimit: action.maxAttempts, inputFingerprint: checkpoint.inputFingerprint }],
+    };
+    const id = createArtifactId();
+    const artifactPayload: AutomationArtifactPayload = { ...match.payload, validity: "partial", data };
+    return { id, executionId: failedExecution.id, definition, sourceRow: match.row, artifactPayload, data };
+  }
+  if (definition?.actionId !== "text_features.reverse_query") throw new Error("This explicit node recovery action is limited to supported failed nodes.");
   const checkpointRows = await db.automationArtifact.findMany({ where: { runId, stageExecutionId: failedExecution.id, kind: "automation-node-checkpoint" }, orderBy: { createdAt: "asc" } });
   const checkpointPairs = await Promise.all(checkpointRows.map(async (row) => ({ row, payload: await readRunArtifact(row.payloadRef) as AutomationArtifactPayload })));
   const match = checkpointPairs.filter(({ payload }) => {
     const data = payload?.data as Record<string, unknown> | undefined;
-    return data?.segmentId === action.nodeId && data?.status === "failed" && data?.nodeKey === `text_features.reverse_query:${action.nodeId}`;
+    if (!isFailedReverseQueryCheckpointForSegment(data, action.nodeId)) return false;
+    return action.kind === "retry_failed_node" || data?.nodeKey === `text_features.reverse_query:${action.nodeId}`;
   }).slice(-1)[0];
   if (!match) throw new Error(`Failed Reverse Query node '${action.nodeId}' was not found in the saved stage checkpoints.`);
   const checkpoint = match.payload.data as Record<string, unknown>;
@@ -395,7 +478,9 @@ async function prepareFailedNodeAction(runId: string, run: { stages: Array<{ id:
   const briefData = boundBrief?.data as { text?: unknown; query_en?: unknown; reverse_query?: { query_en?: unknown } } | undefined;
   const derivedBrief = typeof briefData?.text === "string" ? briefData.text : typeof briefData?.query_en === "string" ? briefData.query_en : typeof briefData?.reverse_query?.query_en === "string" ? briefData.reverse_query.query_en : "";
   const payload = { snapshot, brief: plan.externalInputs.brief?.trim() || derivedBrief };
-  const inputFingerprint = hash({ actionId: "text_features.reverse_query", payload, promptRouteVersion: REVERSE_QUERY_PROMPT_VERSION });
+  const inputFingerprint = typeof checkpoint.nodeKey === "string" && checkpoint.nodeKey.includes(":chunk-")
+    ? String(checkpoint.inputFingerprint)
+    : hash({ actionId: "text_features.reverse_query", payload, promptRouteVersion: REVERSE_QUERY_PROMPT_VERSION });
   const data = action.kind === "reuse_saved_response"
     ? acceptSavedReverseQueryResponse(checkpoint as Parameters<typeof acceptSavedReverseQueryResponse>[0], inputFingerprint)
     : beginNodeRetryCycle(checkpoint as Parameters<typeof beginNodeRetryCycle>[0], inputFingerprint, action.reason);
@@ -463,9 +548,10 @@ export async function continueAutomation(runId: string, commandId: string, nodeA
   void executeRun(runId, plan, plan.externalInputs, controller).catch((error) => console.error("[automation] executor escaped its error boundary", error));
   if (preparedNodeAction) {
     const recoveryData = preparedNodeAction.data as Record<string, unknown>;
-    await appendEvent(runId, nodeAction?.kind === "reuse_saved_response" ? "node.saved_response_reused" : "node.retry_cycle_started", {
+  await appendEvent(runId, nodeAction?.kind === "reuse_saved_response" ? "node.saved_response_reused" : "node.retry_cycle_started", {
       nodeId: nodeAction?.nodeId,
-      retryReason: nodeAction?.kind === "retry_failed_node" ? nodeAction.reason : undefined,
+    retryReason: nodeAction?.kind === "retry_failed_node" || nodeAction?.kind === "retry_brief_synthesis" ? nodeAction.reason : undefined,
+    retryLimit: nodeAction?.kind === "retry_brief_synthesis" ? nodeAction.maxAttempts : undefined,
       metadata: recoveryData.acceptedSavedResponse ?? recoveryData.currentRetryCycle,
     }, preparedNodeAction.definition.stageId);
   }
@@ -477,7 +563,7 @@ export async function getAutomationRun(runId: string) {
   const run = await db.automationRun.findUnique({ where: { id: runId }, include: { plan: true, stages: { orderBy: { orderIndex: "asc" }, include: { attempts: { orderBy: { attemptNumber: "desc" } }, artifacts: { orderBy: { createdAt: "desc" } } } }, events: { orderBy: { sequence: "asc" } } } });
   if (!run) return null;
   const plan = JSON.parse(run.plan.documentJson) as AutomationPlanDocument;
-  return { id: run.id, title: run.title, status: run.status, scenarioId: run.scenarioId, plan, createdAt: run.createdAt, startedAt: run.startedAt, finishedAt: run.finishedAt, currentStageId: run.currentStageId, lastErrorSummary: run.lastErrorSummary, stages: await Promise.all(run.stages.map(async (stage) => ({ id: stage.id, stageId: stage.stageId, actionId: stage.actionId, status: stage.status, successfulAttemptId: stage.successfulAttemptId, orderIndex: stage.orderIndex, definition: json(stage.documentJson), attempts: stage.attempts.map((attempt) => ({ id: attempt.id, attemptNumber: attempt.attemptNumber, status: attempt.status, startedAt: attempt.startedAt, finishedAt: attempt.finishedAt, error: json(attempt.errorJson), metrics: json(attempt.metricsJson) })), nodeCheckpoints: await Promise.all(stage.artifacts.filter((artifact) => artifact.kind === "automation-node-checkpoint").map(async (artifact) => ({ id: artifact.id, payload: await readRunArtifact(artifact.payloadRef) }))), artifacts: await Promise.all(stage.artifacts.filter((artifact) => artifact.kind !== "automation-node-checkpoint").map(async (artifact) => ({ id: artifact.id, attemptId: artifact.attemptId, kind: artifact.kind, bankId: artifact.bankId, modality: artifact.modality, pass: artifact.pass, createdAt: artifact.createdAt, validity: artifact.validity, warnings: json(artifact.warningsJson), payload: await readRunArtifact(artifact.payloadRef) }))) }))), events: run.events.map((event) => ({ sequence: event.sequence, type: event.type, stageId: event.stageId, attemptId: event.attemptId, occurredAt: event.occurredAt, payload: json(event.payloadJson) })) };
+  return { id: run.id, title: run.title, status: run.status, scenarioId: run.scenarioId, plan, createdAt: run.createdAt, startedAt: run.startedAt, finishedAt: run.finishedAt, currentStageId: run.currentStageId, lastErrorSummary: run.lastErrorSummary, stages: await Promise.all(run.stages.map(async (stage) => ({ id: stage.id, stageId: stage.stageId, actionId: stage.actionId, status: stage.status, successfulAttemptId: stage.successfulAttemptId, orderIndex: stage.orderIndex, definition: json(stage.documentJson), attempts: stage.attempts.map((attempt) => ({ id: attempt.id, attemptNumber: attempt.attemptNumber, status: attempt.status, startedAt: attempt.startedAt, finishedAt: attempt.finishedAt, error: json(attempt.errorJson), metrics: json(attempt.metricsJson) })), nodeCheckpoints: await Promise.all(stage.artifacts.filter((artifact) => artifact.kind === "automation-node-checkpoint").slice().reverse().map(async (artifact) => ({ id: artifact.id, payload: await readRunArtifact(artifact.payloadRef) }))), artifacts: await Promise.all(stage.artifacts.filter((artifact) => artifact.kind !== "automation-node-checkpoint").map(async (artifact) => ({ id: artifact.id, attemptId: artifact.attemptId, kind: artifact.kind, bankId: artifact.bankId, modality: artifact.modality, pass: artifact.pass, createdAt: artifact.createdAt, validity: artifact.validity, warnings: json(artifact.warningsJson), payload: await readRunArtifact(artifact.payloadRef) }))) }))), events: run.events.map((event) => ({ sequence: event.sequence, type: event.type, stageId: event.stageId, attemptId: event.attemptId, occurredAt: event.occurredAt, payload: json(event.payloadJson) })) };
 }
 
 export async function listAutomationRuns(filters: { status?: string; scenarioId?: string; query?: string; createdAfter?: string; createdBefore?: string; limit?: number } = {}) {
@@ -485,4 +571,14 @@ export async function listAutomationRuns(filters: { status?: string; scenarioId?
   const createdAt = { ...(filters.createdAfter && Number.isFinite(Date.parse(filters.createdAfter)) ? { gte: new Date(filters.createdAfter) } : {}), ...(filters.createdBefore && Number.isFinite(Date.parse(filters.createdBefore)) ? { lte: new Date(filters.createdBefore) } : {}) };
   const rows = await db.automationRun.findMany({ where: { ...(filters.status ? { status: filters.status } : {}), ...(filters.scenarioId ? { scenarioId: filters.scenarioId } : {}), ...(filters.query?.trim() ? { title: { contains: filters.query.trim().slice(0, 120) } } : {}), ...(Object.keys(createdAt).length ? { createdAt } : {}) }, orderBy: { createdAt: "desc" }, take: Math.max(1, Math.min(100, filters.limit ?? 30)), include: { _count: { select: { stages: true } }, stages: { select: { stageId: true, actionId: true, orderIndex: true } } } });
   return rows.map(({ _count, stages, id, title, status, scenarioId, createdAt, finishedAt, lastErrorSummary, currentStageId }) => { const current = stages.find((stage) => stage.stageId === currentStageId); return { id, title, status, scenarioId, createdAt, finishedAt, lastErrorSummary, currentStageId, currentActionId: current?.actionId ?? null, currentStageNumber: current ? current.orderIndex + 1 : null, stageCount: _count.stages }; });
+}
+
+export async function countSuccessfulAutomationRunsByScenario() {
+  await initializeAutomation();
+  const rows = await db.automationRun.groupBy({
+    by: ["scenarioId"],
+    where: { status: "finished", scenarioId: { not: null } },
+    _count: { _all: true },
+  });
+  return Object.fromEntries(rows.flatMap((row) => row.scenarioId ? [[row.scenarioId, row._count._all] as const] : []));
 }

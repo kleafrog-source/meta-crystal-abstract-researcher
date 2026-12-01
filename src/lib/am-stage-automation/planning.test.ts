@@ -72,6 +72,25 @@ describe("Automation preview data-binding validation", () => {
     expect(preview.blockers.map((item) => item.code)).toContain("FLOWMUSIC_BINDINGS_INVALID");
   });
 
+  it("accepts V2 FlowMusic windowed Gemma audio and global text sources", async () => {
+    const stages = [
+      stage("plan", "audio.segment"),
+      stage("audio-gemma", "audio.gemma.awtd"),
+      stage("text-qwen", "text.qwen.resolved"),
+      stage("timeline", "flowmusic.export", [
+        { name: "segmentPlan", from: "stage:plan", port: "result" },
+        { name: "banks", from: "stage:audio-gemma", port: "result" },
+        { name: "banks", from: "stage:text-qwen", port: "result" },
+      ], { settings: { requested: { schemaVersion: 2 }, effective: { schemaVersion: 2 }, origin: "scenario_default" } }),
+    ];
+    const codes = await blockers(stages, {
+      assetId: "fixed-audio",
+      audioDurationSeconds: 8,
+      audioRange: { assetId: "fixed-audio", startSeconds: 0, endSeconds: 8, durationSeconds: 8 },
+    });
+    expect(codes).not.toContain("FLOWMUSIC_BINDINGS_INVALID");
+  });
+
   it("blocks invalid FlowMusic settings in the executable planner preview", async () => {
     const flowmusic = AUTOMATION_SCENARIOS.find((item) => item.id === "am2-flowmusic-export-q")!;
     const stages = structuredClone(flowmusic.stages);
@@ -84,6 +103,76 @@ describe("Automation preview data-binding validation", () => {
     expect(preview.blockers.map((item) => item.code)).toContain("FLOWMUSIC_CLAP_WEIGHT_INVALID");
   });
 
+  it("resolves Gemma audio settings from scenario first and records each source", async () => {
+    const definition = scenario([stage("gemma-audio", "audio.gemma.awtd", [], {
+      settings: { requested: { topK: 12, chunkSeconds: 10 }, effective: { topK: 12, chunkSeconds: 10 }, origin: "scenario_default" },
+    })]);
+    const preview = await buildAutomationPreview({
+      scenarioId: definition.id,
+      draftDefinition: definition,
+      inputs: { assetId: "asset", audioDurationSeconds: 30, audioRange: { assetId: "asset", startSeconds: 2, endSeconds: 12, durationSeconds: 10 } },
+    });
+    expect(preview.route[0]?.settings.effective).toMatchObject({ topK: 12, chunkSeconds: 10, overlapSeconds: 0 });
+    expect(preview.route[0]?.settings.resolvedFrom).toEqual({ topK: "scenario", chunkSeconds: "scenario", overlapSeconds: "shared_default" });
+    expect(preview.blockers.map((item) => item.code)).not.toContain("GEMMA_AUDIO_SETTINGS_INVALID");
+  });
+
+  it("lets explicit per-run Gemma audio settings override the saved definition without changing it", async () => {
+    const definition = scenario([stage("gemma-audio", "audio.gemma.awtd", [], {
+      settings: { requested: { topK: 12, chunkSeconds: 10, overlapSeconds: 1 }, effective: { topK: 12, chunkSeconds: 10, overlapSeconds: 1 }, origin: "scenario_default" },
+    })]);
+    const preview = await buildAutomationPreview({
+      scenarioId: definition.id,
+      draftDefinition: definition,
+      inputs: { assetId: "asset", audioDurationSeconds: 30, audioRange: { assetId: "asset", startSeconds: 2, endSeconds: 12, durationSeconds: 10 } },
+      overrides: { actionSettings: { "audio.gemma.awtd": { topK: 24, chunkSeconds: 8, overlapSeconds: 2 } } },
+    });
+    expect(preview.route[0]?.settings.effective).toMatchObject({ topK: 24, chunkSeconds: 8, overlapSeconds: 2 });
+    expect(preview.route[0]?.settings.resolvedFrom).toEqual({ topK: "run_override", chunkSeconds: "run_override", overlapSeconds: "run_override" });
+    expect(definition.stages[0]?.settings.requested).toEqual({ topK: 12, chunkSeconds: 10, overlapSeconds: 1 });
+  });
+
+  it("keeps explicit Gemma audio Top-K for the three Priority Timeline scenarios over the workspace Top-K", async () => {
+    for (const id of ["audio_to_brief_stage2", "brief_to_stage2", "audio_and_brief_stage2"]) {
+      const definition: AutomationScenarioDefinition = {
+        ...scenario([
+          stage("audio-gemma-awtd", "audio.gemma.awtd", [], {
+            settings: { requested: { topK: 20 }, effective: { topK: 20 }, origin: "scenario_default" },
+          }),
+          stage("audio-gemma-resolved", "audio.gemma.resolved", [], {
+            settings: { requested: { topK: 20 }, effective: { topK: 20 }, origin: "scenario_default" },
+          }),
+        ]),
+        id,
+      };
+      const preview = await buildAutomationPreview({
+        scenarioId: definition.id,
+        draftDefinition: definition,
+        inputs: {
+          assetId: "asset",
+          audioDurationSeconds: 30,
+          audioRange: { assetId: "asset", startSeconds: 0, endSeconds: 5, durationSeconds: 5 },
+          workspaceSnapshot: { topK: 50, autoTopK: false, searchMode: "single" },
+        },
+        overrides: { topK: 50 },
+      });
+      expect(preview.route.map((item) => item.settings.effective.topK)).toEqual([20, 20]);
+      expect(preview.route.map((item) => item.settings.resolvedFrom?.topK)).toEqual(["scenario", "scenario"]);
+    }
+  });
+
+  it("blocks an invalid Gemma overlap before execution", async () => {
+    const definition = scenario([stage("gemma-audio", "audio.gemma.awtd")]);
+    const preview = await buildAutomationPreview({
+      scenarioId: definition.id,
+      draftDefinition: definition,
+      inputs: { assetId: "asset", audioDurationSeconds: 30, audioRange: { assetId: "asset", startSeconds: 2, endSeconds: 12, durationSeconds: 10 } },
+      overrides: { actionSettings: { "audio.gemma.awtd": { topK: 20, chunkSeconds: 2, overlapSeconds: 2 } } },
+    });
+    expect(preview.blockers.map((item) => item.code)).toContain("GEMMA_AUDIO_SETTINGS_INVALID");
+    expect(preview.route[0]?.readiness).toBe("blocked");
+  });
+
   it("blocks missing, forward, and unknown output-port references", async () => {
     expect(await blockers([stage("consumer", "stage2.client", [{ name: "source1", from: "stage:missing" }])])).toContain("DEPENDENCY_SOURCE_MISSING");
     expect(await blockers([stage("consumer", "stage2.client", [{ name: "source1", from: "stage:later" }]), stage("later", "text.qwen.resolved")])).toContain("DEPENDENCY_ORDER_INVALID");
@@ -94,6 +183,58 @@ describe("Automation preview data-binding validation", () => {
     expect(await blockers([stage("producer", "text.qwen.resolved"), stage("consumer", "text.qwen.resolved", [{ name: "brief", from: "stage:producer" }])])).toContain("DEPENDENCY_SCHEMA_INCOMPATIBLE");
     expect(await blockers([stage("consumer", "stage2.client", [{ name: "source1", from: "external:deleted-artifact" }])])).toContain("EXTERNAL_INPUT_UNKNOWN");
     expect(await blockers([stage("consumer", "stage2.client", [], { failurePolicy: "continue" })])).toContain("REQUIRED_STAGE_CANNOT_CONTINUE");
+  });
+
+  it("accepts an explicit external Brief only when the scenario contract declares it", async () => {
+    const definition = {
+      ...scenario([
+        stage("qwen", "text.qwen.resolved", [{ name: "brief", from: "external:brief" }]),
+        stage("server", "stage2.server", [
+          { name: "stage1", from: "stage:qwen" },
+          { name: "brief", from: "external:brief" },
+        ]),
+      ]),
+      acceptedInputs: ["brief_only"],
+    };
+    const preview = await buildAutomationPreview({
+      scenarioId: definition.id,
+      draftDefinition: definition,
+      inputs: { brief: "explicit user brief", workspaceSnapshot: { searchMode: "single" } },
+    });
+    expect(preview.blockers.map((item) => item.code)).not.toContain("EXTERNAL_INPUT_UNKNOWN");
+  });
+
+  it("accepts an explicit user Brief on the optional audio Gemma AWTD Brief port", async () => {
+    const definition = {
+      ...scenario([stage("audio-gemma", "audio.gemma.awtd", [{ name: "brief", from: "external:brief" }])]),
+      acceptedInputs: ["audio_and_brief"],
+    };
+    const preview = await buildAutomationPreview({
+      scenarioId: definition.id,
+      draftDefinition: definition,
+      inputs: {
+        assetId: "asset",
+        brief: "User supplied context",
+        audioDurationSeconds: 30,
+        audioRange: { assetId: "asset", startSeconds: 0, endSeconds: 5, durationSeconds: 5 },
+      },
+    });
+    expect(preview.blockers.map((item) => item.code)).not.toContain("EXTERNAL_INPUT_UNKNOWN");
+  });
+
+  it("accepts the audio-derived Brief artifact as an ordered text.assemble part", async () => {
+    const audioBrief = stage("audio-brief", "brief.combine_segment_texts");
+    const assembly = stage("assembly", "text.assemble", [
+      { name: "parts", from: "external:brief" },
+      { name: "parts", from: "stage:audio-brief", port: "result" },
+    ], { settings: { requested: { template: "", separator: "\\n", missingPolicy: "skip", includeSourceRefs: false, outputKind: "brief" }, effective: { template: "", separator: "\\n", missingPolicy: "skip", includeSourceRefs: false, outputKind: "brief" }, origin: "scenario_default" } });
+    const definition = { ...scenario([audioBrief, assembly]), acceptedInputs: ["audio_and_brief"] };
+    const preview = await buildAutomationPreview({
+      scenarioId: definition.id,
+      draftDefinition: definition,
+      inputs: { brief: "User supplied context", workspaceSnapshot: { searchMode: "single" } },
+    });
+    expect(preview.blockers.map((item) => item.code)).not.toContain("DEPENDENCY_SCHEMA_INCOMPATIBLE");
   });
 
   it("allows a gap-description artifact as an explicit Brief assembly source", async () => {
@@ -202,7 +343,7 @@ describe("Automation preview data-binding validation", () => {
       draftDefinition: structuredClone(j),
       inputs: { crystalId: "test-crystal", brief: "Crystal brief", workspaceSnapshot: { templateVariables: { mood: "nocturnal", space: "wide" } } },
     });
-    expect(preview.plan.stages.map((item) => item.actionId)).toEqual(["brief.from_template", "brief.from_crystal", "text.limit", "text.assemble"]);
+    expect(preview.plan.stages.map((item) => item.actionId)).toEqual(["brief.from_template", "brief.from_crystal", "text.limit", "text.assemble", "result.export_files"]);
     expect(preview.plan.stages[3]!.inputBindings.filter((binding) => binding.port !== "order").map((binding) => binding.from)).toEqual([
       `stage:${preview.plan.stages[2]!.stageId}`, `stage:${preview.plan.stages[1]!.stageId}`,
     ]);
@@ -218,7 +359,7 @@ describe("Automation preview data-binding validation", () => {
   it("previews H assembly as a typed Brief input to Qwen", async () => {
     const h = AUTOMATION_SCENARIOS.find((item) => item.id === "am2-two-briefs-assemble-qwen-h")!;
     const preview = await buildAutomationPreview({ scenarioId: h.id, draftDefinition: structuredClone(h), inputs: { crystalId: "test-crystal", brief: "Crystal phrase", workspaceSnapshot: { templateVariables: { mood: "soft", space: "close" } } } });
-    expect(preview.plan.stages.map((item) => item.actionId)).toEqual(["brief.from_template", "brief.from_crystal", "text.assemble", "text.qwen.resolved"]);
+    expect(preview.plan.stages.map((item) => item.actionId)).toEqual(["brief.from_template", "brief.from_crystal", "text.assemble", "text.qwen.resolved", "result.export_files"]);
     expect(preview.plan.stages[3]!.inputBindings.find((binding) => binding.name === "brief")?.from).toBe(`stage:${preview.plan.stages[2]!.stageId}`);
     expect(preview.blockers.map((item) => item.code)).not.toContain("TEXT_OPERATION_INPUT_INVALID");
     expect(preview.blockers.map((item) => item.code)).not.toContain("DEPENDENCY_SCHEMA_INCOMPATIBLE");
@@ -227,7 +368,7 @@ describe("Automation preview data-binding validation", () => {
   it("previews AM2 H merge as text consumed by Qwen without conflating it with assemble", async () => {
     const h = AUTOMATION_SCENARIOS.find((item) => item.id === "am2-two-briefs-merge-qwen-h")!;
     const preview = await buildAutomationPreview({ scenarioId: h.id, draftDefinition: structuredClone(h), inputs: { crystalId: "test-crystal", brief: "Crystal phrase", workspaceSnapshot: { templateVariables: { mood: "soft", space: "close" } } } });
-    expect(preview.plan.stages.map((item) => item.actionId)).toEqual(["brief.from_template", "brief.from_crystal", "data.merge", "text.qwen.resolved"]);
+    expect(preview.plan.stages.map((item) => item.actionId)).toEqual(["brief.from_template", "brief.from_crystal", "data.merge", "text.qwen.resolved", "result.export_files"]);
     expect(preview.plan.stages[2]!.outputDefinitions).toContainEqual({ port: "result", kind: "text", required: true });
     expect(preview.plan.stages[3]!.inputBindings.find((binding) => binding.name === "brief")?.from).toBe(`stage:${preview.plan.stages[2]!.stageId}`);
     expect(preview.blockers.map((item) => item.code)).not.toContain("MERGE_INPUT_INVALID");
@@ -237,7 +378,7 @@ describe("Automation preview data-binding validation", () => {
   it("previews E through the existing Qwen executor before the separate Stage re-apply", async () => {
     const e = AUTOMATION_SCENARIOS.find((item) => item.id === "am2-qwen-reapply-e")!;
     const preview = await buildAutomationPreview({ scenarioId: e.id, draftDefinition: structuredClone(e), inputs: { workspaceSnapshot: { templateVariables: { mood: "soft", space: "close" } } } });
-    expect(preview.plan.stages.map((item) => item.actionId)).toEqual(["brief.from_template", "text.qwen.resolved"]);
+    expect(preview.plan.stages.map((item) => item.actionId)).toEqual(["brief.from_template", "text.qwen.resolved", "result.export_files"]);
     expect(preview.blockers.map((item) => item.code)).not.toContain("BRIEF_DATA_BINDING_REQUIRED");
     expect(preview.blockers.map((item) => item.code)).not.toContain("TEMPLATE_VARIABLES_REQUIRED");
   });
@@ -314,19 +455,32 @@ describe("Automation preview data-binding validation", () => {
     expect(withSavedDraft).not.toContain("TRACK_DRAFT_SOURCE_MISSING");
   });
 
-  it("requires audio longer than two minutes and preserves the preset beat-window contract", async () => {
+  it("accepts short valid audio ranges and preserves the preset beat-window contract", async () => {
     const audioScenario = AUTOMATION_SCENARIOS.find((item) => item.id === "audio-to-brief")!;
     const previewFor = (durationSeconds: number, overrides?: Record<string, unknown>) => buildAutomationPreview({
       scenarioId: audioScenario.id,
       inputs: { assetId: "approved-import-asset", audioDurationSeconds: durationSeconds, audioRange: { assetId: "approved-import-asset", startSeconds: 0, endSeconds: durationSeconds, durationSeconds } },
       overrides,
     });
-    const tooShort = await previewFor(120);
-    expect(tooShort.blockers.map((item) => item.code)).toContain("AUDIO_TO_BRIEF_REQUIRES_LONG_AUDIO");
-    const readyLength = await previewFor(121, { segment: { boundaryMode: "uniform", maximumCount: 2, intervalSeconds: 60 } });
-    expect(readyLength.blockers.map((item) => item.code)).not.toContain("AUDIO_TO_BRIEF_REQUIRES_LONG_AUDIO");
-    expect(readyLength.estimates.segmentCount).toBe(9);
-    expect(readyLength.plan.stages.find((item) => item.actionId === "audio.segment")?.settings.effective).toMatchObject({ boundaryMode: "beat", maximumCount: 16, requireBeatAlignment: true });
+    const short = await previewFor(45);
+    expect(short.blockers.map((item) => item.code)).not.toContain("AUDIO_TO_BRIEF_REQUIRES_LONG_AUDIO");
+    expect(short.blockers.map((item) => item.code)).not.toContain("AUDIO_RANGE_INVALID");
+    expect(short.estimates.segmentCount).toBe(3);
+    expect(short.plan.stages.find((item) => item.actionId === "audio.segment")?.settings.effective).toMatchObject({ boundaryMode: "beat", maximumCount: 16, requireBeatAlignment: false });
+  });
+
+  it("keeps a locked scenario definition unchanged while applying an explicit run-level segment override", async () => {
+    const definition = structuredClone(AUTOMATION_SCENARIOS.find((item) => item.id === "audio-to-brief")!);
+    const before = structuredClone(definition);
+    const preview = await buildAutomationPreview({
+      scenarioId: definition.id,
+      draftDefinition: definition,
+      inputs: { assetId: "audio", audioDurationSeconds: 177.717, audioRange: { assetId: "audio", startSeconds: 0, endSeconds: 177.717, durationSeconds: 177.717 } },
+      overrides: { segment: { boundaryMode: "uniform", countMode: "exact", requestedCount: 16, maximumCount: 16, intervalSeconds: 4.5 } },
+    });
+    expect(preview.estimates.segmentCount).toBe(16);
+    expect(preview.plan.stages[0]?.settings.effective).toMatchObject({ boundaryMode: "uniform", countMode: "exact", requestedCount: 16, maximumCount: 16 });
+    expect(definition).toEqual(before);
   });
 
   it("requires matching Gemma AWTD A/B artifacts and a built text-feature snapshot", async () => {

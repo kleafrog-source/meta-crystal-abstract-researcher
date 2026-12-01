@@ -47,7 +47,7 @@ function projectVocalAllocation(data: unknown): VocalAllocationView | null {
     if (!row || typeof row.technical_name !== "string" || !row.technical_name) return null;
     parameters.push({
       technicalName: row.technical_name,
-      value: row.current_value ?? row.suggested_value ?? row.default ?? null,
+      value: row.value_status === "selected" || row.value_status === "selected_matches_default" ? row.current_value ?? row.selected_value ?? null : row.current_value ?? null,
       category: [row.category, row.sub_category].filter((item): item is string => typeof item === "string" && item.length > 0).join(" · ") || "—",
       source: typeof row.source === "string" ? row.source : "—",
     });

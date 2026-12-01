@@ -71,44 +71,10 @@ export interface Profile {
   modified?: string;
 }
 
-export interface PipelineStep {
-  name: string;
-  action:
-    | "generate"
-    | "filter"
-    | "catalog"
-    | "save"
-    | "evolve"
-    | "transform"
-    | "manifest_micro_notes"
-    | "manifest_manifest"
-    | "manifest_palette_query"
-    | "manifest_diffuse"
-    | "manifest_embeddings_index"
-    | "manifest_isomorphisms_scan"
-    | string;
-  params: Record<string, unknown>;
-  laws?: unknown[];
-  conditions?: unknown[];
-}
-
-export interface Pipeline {
-  id?: string;
-  name: string;
-  description?: string;
-  steps: PipelineStep[];
-  profile?: Partial<Profile>;
-  flags?: Record<string, boolean>;
-  params?: Record<string, unknown>;
-  createdAt?: string;
-  modifiedAt?: string;
-}
-
 export interface DashboardStats {
   totalCrystals: number;
   totalEmeralds: number;
   totalDiamonds: number;
-  totalPipelines: number;
   activeRuns: number;
   recentCrystals: CrystalIndexEntry[];
   typeBreakdown: Record<string, number>;

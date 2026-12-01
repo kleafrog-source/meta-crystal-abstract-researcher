@@ -48,8 +48,21 @@ export async function saveAudioAsset(input: { bytes: Uint8Array; filename: strin
       if (!raced) throw error;
       asset = raced;
     }
-  } else if (input.durationSeconds && !asset.durationSeconds) {
-    asset = await db.automationAsset.update({ where: { id: asset.id }, data: { durationSeconds: input.durationSeconds } });
+  } else {
+    const filePath = storedPath(asset.storageRef);
+    let restoreMissingFile = false;
+    try { await fs.access(filePath); }
+    catch { await writeAtomic(filePath, bytes); restoreMissingFile = true; }
+    const durationSeconds = input.durationSeconds && !asset.durationSeconds ? input.durationSeconds : undefined;
+    if (restoreMissingFile || durationSeconds !== undefined || asset.availabilityStatus === "missing") {
+      asset = await db.automationAsset.update({
+        where: { id: asset.id },
+        data: {
+          ...(restoreMissingFile || asset.availabilityStatus === "missing" ? { availabilityStatus: "available" } : {}),
+          ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+        },
+      });
+    }
   }
   if (input.ownerType && input.ownerId) await addAssetReference(asset.id, input.ownerType, input.ownerId);
   return { id: asset.id, filename: asset.originalFilename, mimeType: asset.mimeType, sizeBytes: asset.sizeBytes, durationSeconds: asset.durationSeconds, contentHash: asset.contentHash, availability: asset.availabilityStatus };

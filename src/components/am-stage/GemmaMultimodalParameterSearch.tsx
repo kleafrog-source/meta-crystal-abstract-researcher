@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Loader2, Search, Square, Upload } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +9,7 @@ import { useUiText } from "@/lib/ui-i18n";
 import { useCapabilityEnabled } from "@/hooks/use-capability-registry";
 import type { ActiveParameter } from "@/lib/rag-v3/types";
 import { GEMMA_AUDIO_SAFE_CHUNK_SECONDS } from "@/lib/gemma-audio-contract";
+import { GEMMA_AUDIO_DEFAULT_SETTINGS, validateGemmaAudioSettings } from "@/lib/gemma-audio-settings";
 
 interface GemmaAudioSearchResponse {
   error?: string;
@@ -27,15 +28,18 @@ interface GemmaAudioSearchResponse {
   results?: GemmaAudioParameter[];
 }
 
-export type GemmaAudioParameter = ActiveParameter & { source_window?: { offset_seconds: number; duration_seconds: number } };
-export interface GemmaMultimodalParameterSearchHandle { searchAudio: (audioFile?: File) => Promise<GemmaAudioParameter[] | null>; cancel: () => void }
+export type GemmaAudioParameter = ActiveParameter & {
+  source_window?: { offset_seconds: number; duration_seconds: number };
+  source_context?: { modality: "audio" | "image"; model: string; dimensions: number; topK: number; chunkSeconds?: number; overlapSeconds?: number; offset_seconds?: number; range_start?: number; range_duration?: number };
+};
+export interface GemmaMultimodalParameterSearchHandle { searchAudio: (audioFile?: File) => Promise<GemmaAudioParameter[] | null>; cancel: () => void; getSettings: () => { topK: number; chunkSeconds: number; overlapSeconds: number } }
 
-export const GemmaMultimodalParameterSearch = forwardRef<GemmaMultimodalParameterSearchHandle, { audioFile?: File | null; selectedLayers?: string[]; spectrogramFrame?: { dataUrl: string; offset: number }; onResults?: (results: GemmaAudioParameter[], modality: "audio" | "image") => void }>(function GemmaMultimodalParameterSearch({ audioFile = null, selectedLayers = [], spectrogramFrame, onResults }, ref) {
+export const GemmaMultimodalParameterSearch = forwardRef<GemmaMultimodalParameterSearchHandle, { audioFile?: File | null; selectedLayers?: string[]; selectedRange?: { startSeconds: number; endSeconds: number }; spectrogramFrame?: { dataUrl: string; offset: number }; onResults?: (results: GemmaAudioParameter[], modality: "audio" | "image") => void; onViewBank?: (modality: "audio" | "image") => void; onSettingsChange?: (settings: { topK: number; chunkSeconds: number; overlapSeconds: number }) => void }>(function GemmaMultimodalParameterSearch({ audioFile = null, selectedLayers = [], selectedRange, spectrogramFrame, onResults, onViewBank, onSettingsChange }, ref) {
   const t = useUiText();
   const audioCapabilityEnabled = useCapabilityEnabled("audio.gemma.awtd");
   const imageCapabilityEnabled = useCapabilityEnabled("spec.gemma.*");
-  const [topK, setTopK] = useState(30);
-  const [chunkSeconds, setChunkSeconds] = useState(GEMMA_AUDIO_SAFE_CHUNK_SECONDS);
+  const [topK, setTopK] = useState<number>(GEMMA_AUDIO_DEFAULT_SETTINGS.topK);
+  const [chunkSeconds, setChunkSeconds] = useState<number>(GEMMA_AUDIO_DEFAULT_SETTINGS.chunkSeconds);
   const [overlapSeconds, setOverlapSeconds] = useState(0);
   const [busy, setBusy] = useState(false);
   const [totalChunks, setTotalChunks] = useState(0);
@@ -48,6 +52,10 @@ export const GemmaMultimodalParameterSearch = forwardRef<GemmaMultimodalParamete
     const audioInput = audioOverride ?? audioFile;
     if (modality === "audio" && !audioInput) return null;
     if (modality === "image" && !spectrogramFrame) return null;
+    if (modality === "audio") {
+      const settingsError = validateGemmaAudioSettings({ topK, chunkSeconds, overlapSeconds });
+      if (settingsError) { setError(settingsError); return null; }
+    }
     const controller = new AbortController();
     controllerRef.current = controller;
     setBusy(true); setError(null); setResults(null); setProgress(modality === "audio" ? t("Preparing audio…") : t("Searching spectrogram frame…"));
@@ -59,6 +67,10 @@ export const GemmaMultimodalParameterSearch = forwardRef<GemmaMultimodalParamete
         form.set("audio", audioInput!, audioInput!.name);
         form.set("chunk_seconds", String(chunkSeconds));
         form.set("overlap_seconds", String(overlapSeconds));
+        if (selectedRange) {
+          form.set("range_start", String(selectedRange.startSeconds));
+          form.set("range_duration", String(Math.max(0, selectedRange.endSeconds - selectedRange.startSeconds)));
+        }
       } else if (modality === "image" && spectrogramFrame) {
         if (!spectrogramFrame.dataUrl.startsWith("data:image/png;base64,")) throw new Error(t("Invalid spectrogram image data."));
         const encoded = spectrogramFrame.dataUrl.split(",")[1];
@@ -77,8 +89,10 @@ export const GemmaMultimodalParameterSearch = forwardRef<GemmaMultimodalParamete
       if (modality === "image") {
         const payload = await response.json() as GemmaAudioSearchResponse;
         setResults(payload); setTotalChunks(1); setProgress("");
-        onResults?.(payload.results ?? [], modality);
-        finalResults = payload.results ?? [];
+        const provenance = { modality, model: payload.model ?? "embeddinggemma-2:740m", dimensions: payload.dimensions ?? 0, topK, ...(modality === "image" ? { offset_seconds: spectrogramFrame?.offset } : {}) } as const;
+        const annotated = (payload.results ?? []).map((item) => ({ ...item, source_context: provenance }));
+        onResults?.(annotated, modality);
+        finalResults = annotated;
       } else {
         if (!response.body) throw new Error(t("Audio search returned no progress stream."));
         const reader = response.body.getReader();
@@ -100,8 +114,10 @@ export const GemmaMultimodalParameterSearch = forwardRef<GemmaMultimodalParamete
             setTotalChunks(event.chunks ?? 0);
             setResults(event);
             setProgress("");
-            onResults?.(event.results ?? [], modality);
-            finalResults = event.results ?? [];
+            const provenance = { modality, model: event.model ?? "embeddinggemma-2:740m", dimensions: event.dimensions ?? 0, topK, chunkSeconds, overlapSeconds, ...(selectedRange ? { range_start: selectedRange.startSeconds, range_duration: selectedRange.endSeconds - selectedRange.startSeconds } : {}) } as const;
+            const annotated = (event.results ?? []).map((item) => ({ ...item, source_context: provenance }));
+            onResults?.(annotated, modality);
+            finalResults = annotated;
             if (event.failed_chunks?.length) {
               const failed = event.failed_chunks.length;
               setError(t("{failed} of {total} audio chunks failed; results include successful chunks.").replace("{failed}", String(failed)).replace("{total}", String(event.total ?? event.chunks ?? 0)));
@@ -132,16 +148,18 @@ export const GemmaMultimodalParameterSearch = forwardRef<GemmaMultimodalParamete
     return finalResults;
   };
 
-  useImperativeHandle(ref, () => ({ searchAudio: (input) => search("audio", input), cancel: () => controllerRef.current?.abort() }), [audioFile, chunkSeconds, overlapSeconds, selectedLayers, topK]);
+  useImperativeHandle(ref, () => ({ searchAudio: (input) => search("audio", input), cancel: () => controllerRef.current?.abort(), getSettings: () => ({ topK, chunkSeconds, overlapSeconds }) }), [audioFile, chunkSeconds, overlapSeconds, selectedLayers, selectedRange, spectrogramFrame, topK]);
+
+  useEffect(() => onSettingsChange?.({ topK, chunkSeconds, overlapSeconds }), [chunkSeconds, onSettingsChange, overlapSeconds, topK]);
 
   return (
     <details data-am-stage-zone="gemma-audio-query" className="rounded-lg border border-violet-400/25 bg-black/30 p-3">
       <summary className="flex flex-wrap cursor-pointer list-none items-center justify-between gap-2 text-xs font-mono uppercase tracking-wider text-violet-200 [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0">{t("Experimental · EmbeddingGemma audio / spectrogram → parameters")}</span>
-        <Badge variant="outline" className="shrink-0 border-violet-400/30 text-violet-200">{t("Manual only · no idle load")}</Badge>
+        <span className="min-w-0">{t("EmbeddingGemma · audio search → AWTD bank")}</span>
+        <Badge variant="outline" className="shrink-0 border-violet-400/30 text-violet-200">{t("Manual query · model unloaded after search")}</Badge>
       </summary>
-      <p className="mt-2 text-[11px] text-muted-foreground">{t("Audio is normalized via the CLAP audio pipeline to mono 48 kHz PCM WAV. Sequential windows are at most 20 seconds and search the existing Gemma text index; this does not replace CLAP or SigLIP2.")}</p>
-      <p className="mt-1 text-[10px] text-muted-foreground">{t("Search fills the audio AWTD bank. Use Resolve Gemma audio values in the value-pass section below for a separate value pass.")}</p>
+      <p className="mt-2 text-[11px] text-muted-foreground">{t("Audio is normalized through the CLAP conversion pipeline to mono 48 kHz PCM WAV. EmbeddingGemma embeds sequential windows up to 20 seconds and searches the existing Gemma text-parameter index. The query returns parameter candidates and selected values with explicit selection status; it does not send a spectrogram image.")}</p>
+      <p className="mt-1 text-[10px] text-muted-foreground">{t("Search writes the audio.gemma.awtd bank. Resolve Gemma audio values runs a separate value-resolution pass over those candidates using the current Brief and matching-window CLAP values; it does not repeat the audio embedding query.")}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2 rounded border border-border bg-background/60 px-3 py-2 text-xs text-muted-foreground" title={audioFile?.name ?? t("Load audio in Work axis first.")}>
           <Upload className="size-4 shrink-0" /><span className="truncate">{audioFile?.name ?? t("Load audio in Work axis first.")}</span>
@@ -151,7 +169,7 @@ export const GemmaMultimodalParameterSearch = forwardRef<GemmaMultimodalParamete
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">{t("Top-K")}<input className="h-9 w-16 rounded border border-border bg-background px-2 text-foreground" aria-label={t("Top-K")} type="number" min={1} max={100} value={topK} onChange={(event) => setTopK(Math.max(1, Math.min(100, Number(event.target.value) || 1)))} /></label>
         <Button data-am-stage-action="gemma-audio-search" onClick={() => void search("audio")} disabled={!audioFile || busy || audioCapabilityEnabled !== true} title={audioCapabilityEnabled === false ? t("Disabled in Settings") : undefined}>{busy ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}{busy ? t("Embedding media…") : t("Search audio")}</Button>
         {busy ? <Button variant="destructive" size="sm" onClick={() => controllerRef.current?.abort()}><Square className="size-3.5" />{t("Cancel")}</Button> : null}
-        {spectrogramFrame ? <Button data-am-stage-action="gemma-spectrogram-search" variant="outline" onClick={() => void search("image")} disabled={busy || imageCapabilityEnabled !== true} title={imageCapabilityEnabled === false ? t("Disabled in Settings") : undefined}><Search className="size-4" />{t("Search current SigLIP frame")} · {spectrogramFrame.offset.toFixed(1)}s</Button> : null}
+        {spectrogramFrame ? <Button data-am-stage-action="gemma-spectrogram-search" variant="outline" onClick={() => void search("image")} disabled={busy || imageCapabilityEnabled !== true} title={imageCapabilityEnabled === false ? t("Disabled in Settings") : undefined}><Search className="size-4" />{t("Search current SigLIP frame with Gemma")} · {spectrogramFrame.offset.toFixed(1)}s</Button> : null}
       </div>
       {progress ? <p role="status" aria-live="polite" className="mt-2 text-xs text-cyan-200">{progress}</p> : null}
       {error ? <p role="alert" className="mt-2 rounded border border-red-400/30 bg-red-950/20 p-2 text-xs text-red-200">{error}</p> : null}
@@ -160,7 +178,7 @@ export const GemmaMultimodalParameterSearch = forwardRef<GemmaMultimodalParamete
           ? t("SigLIP spectrogram at {offset}s · {count} candidates · {dimensions}D").replace("{offset}", Number(results.offset_seconds ?? 0).toFixed(1)).replace("{count}", String(results.total_candidates ?? 0)).replace("{dimensions}", String(results.dimensions ?? 0))
           : t("Audio query matched {count} candidates · {duration}s · {dimensions}D").replace("{count}", String(results.total_candidates ?? 0)).replace("{duration}", Number(results.duration_seconds ?? 0).toFixed(1)).replace("{dimensions}", String(results.dimensions ?? 0))}</p>}
         {results.type === "complete" ? <p className="text-[10px] text-muted-foreground">{t("Merged {chunks} chunks by best similarity per parameter.").replace("{chunks}", String(totalChunks || 1))}{results.failed_chunks?.length ? ` · ${t("{count} chunks failed").replace("{count}", String(results.failed_chunks.length))}` : ""}</p> : null}
-        <ol className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">{(results.results ?? []).map((item) => <li key={item.technical_name} className="min-w-0 rounded border border-white/10 bg-black/25 p-2 text-[10px]"><div className="truncate font-mono text-violet-200">{item.technical_name}</div><div className="mt-1 line-clamp-2 text-foreground">{item.name_ru || item.description_en || item.category}</div><div className="mt-1 flex justify-between gap-2 text-muted-foreground"><span>{t("Similarity")} {item.similarity.toFixed(3)}</span><span className="truncate">{item.value_status ?? "legacy_unknown"}: {item.selected_value === undefined ? "—" : typeof item.selected_value === "object" && item.selected_value !== null ? JSON.stringify(item.selected_value) : String(item.selected_value)}</span></div>{item.selection_detail ? <p className="mt-1 text-amber-300">{item.selection_detail}</p> : null}</li>)}</ol>
+        <p className="text-xs text-muted-foreground">{t("{count} candidates are in the {bank} bank.").replace("{count}", String(results.results?.length ?? 0)).replace("{bank}", results.modality === "image" ? "spec.gemma.*" : "audio.gemma.awtd")} <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => onViewBank?.(results.modality ?? "audio")}>{t("View parameter bank")}</button></p>
       </div> : null}
     </details>
   );

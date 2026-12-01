@@ -22,6 +22,16 @@ describe("AM2 nodeflow adapter to the main Automation contract", () => {
     expect(JSON.stringify(builtin)).toBe(before);
   });
 
+  it("exposes Gemma audio handlers and settings in the existing nodeflow inspector", () => {
+    const scenario = AUTOMATION_SCENARIOS.find((item) => item.id === "audio-to-gemma-awtd")!;
+    const stage = scenario.stages.find((item) => item.actionId === "audio.gemma.awtd")!;
+    const spec = actionSpec("audio.gemma.awtd", stage, scenario.stages);
+    expect(ACTION_SUPPORTED.has("audio.gemma.awtd")).toBe(true);
+    expect(PALETTE_ORDER).toContain("audio.gemma.awtd");
+    expect(spec.editable).toBe(true);
+    expect(spec.settings.map((setting) => setting.key)).toEqual(["topK", "chunkSeconds", "overlapSeconds"]);
+  });
+
   it("round-trips user node positions as optional scenario metadata", () => {
     const positions = Object.fromEntries(builtin.stages.map((stage, index) => [stage.stageId, { x: 80 + index * 320, y: 50 + (index % 2) * 180 }]));
     const definition: AutomationScenarioDefinition = {
@@ -153,7 +163,7 @@ describe("AM2 nodeflow adapter to the main Automation contract", () => {
     const universalStep = actionSpec("flow.universal_step" as AutomationActionId);
     expect(universalStep.editable).toBe(false);
     expect(universalStep.readOnlyReason).toContain("runtime");
-    expect(PALETTE_ORDER).toHaveLength(28);
+    expect(PALETTE_ORDER).toHaveLength(30);
     for (const actionId of PALETTE_ORDER) {
       expect(ACTION_SUPPORTED.has(actionId)).toBe(true);
       expect(actionSpec(actionId).editable).toBe(true);

@@ -13,6 +13,11 @@ function parseNodeAction(value: unknown): FailedNodeAction | undefined {
     if (typeof action.reason !== "string" || action.reason.trim().length < 10 || action.reason.length > 500) throw new Error("Enter a retry reason between 10 and 500 characters.");
     return { kind: action.kind, nodeId: action.nodeId, reason: action.reason.trim() };
   }
+  if (action.kind === "retry_brief_synthesis") {
+    if (typeof action.reason !== "string" || action.reason.trim().length < 10 || action.reason.length > 500) throw new Error("Enter a retry reason between 10 and 500 characters.");
+    if (!Number.isInteger(action.maxAttempts) || Number(action.maxAttempts) < 1 || Number(action.maxAttempts) > 5) throw new Error("Brief retry limit must be between 1 and 5 attempts.");
+    return { kind: action.kind, nodeId: action.nodeId, reason: action.reason.trim(), maxAttempts: Number(action.maxAttempts) };
+  }
   throw new Error("Unknown node recovery action.");
 }
 

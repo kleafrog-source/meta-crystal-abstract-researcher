@@ -11,28 +11,30 @@ type AttemptStatus = "running" | "succeeded" | "failed" | "cancelled" | "interru
 type RunStatus = "preparing" | "running" | "stopping" | "stopped" | "failed" | "interrupted" | "finished";
 
 export const KIND_COLORS: Record<PortKind, string> = {
-  brief: "#d97706", // amber-600
-  "segment-plan": "#059669", // emerald-600
-  "parameter-bank": "#dc2626", // red-600
-  description: "#9333ea", // purple-600
-  transcription: "#c026d3", // fuchsia-600
-  "audio-analysis": "#ea580c", // orange-600
-  "acoustic-analysis": "#d97706", // amber-600 (librosa features)
-  "language-analysis": "#0891b2", // cyan-600
-  "voice-analysis": "#be185d", // pink-700
-  "helm-analysis": "#78716c", // stone-500 (disabled capability)
-  "gap-descriptions": "#7c3aed", // violet-600
-  "text-feature-snapshot": "#65a30d", // lime-600
-  "ranking-variants": "#4d7c0f", // lime-700
-  "natural-description": "#0d9488", // teal-600
-  "reverse-query": "#db2777", // pink-600
-  "run-bundle": "#57534e", // stone-600
-  text: "#b45309", // amber-700 (plain text)
-  "record-set": "#475569", // slate-600
-  decision: "#0f766e", // teal-700 (flow decision)
-  "vocal-allocation": "#c026d3", // fuchsia-600
-  "flowmusic-timeline": "#0369a1", // sky-700
-  "llm-advice": "#9333ea", // purple-600
+  // Qualitative, high-luminance palette for the dark canvas. Each port kind
+  // keeps a stable color so repeated colors always mean the same data type.
+  brief: "#F28E2B",
+  "segment-plan": "#59A14F",
+  "parameter-bank": "#E15759",
+  description: "#B07AA1",
+  transcription: "#D37295",
+  "audio-analysis": "#9C755F",
+  "acoustic-analysis": "#4E79A7",
+  "language-analysis": "#76B7B2",
+  "voice-analysis": "#FF9DA7",
+  "helm-analysis": "#79706E",
+  "gap-descriptions": "#6B6ECF",
+  "text-feature-snapshot": "#8CD17D",
+  "ranking-variants": "#B5CF6B",
+  "natural-description": "#499894",
+  "reverse-query": "#AF7AA1",
+  "run-bundle": "#BAB0AC",
+  text: "#EDC948",
+  "record-set": "#86BCB6",
+  decision: "#F1CE63",
+  "vocal-allocation": "#FFBE7D",
+  "flowmusic-timeline": "#A0CBE8",
+  "llm-advice": "#FABFD2",
 };
 
 export const KIND_LABELS_RU: Record<PortKind, string> = {
@@ -101,8 +103,18 @@ export const ATTEMPT_STATUS_RU: Record<AttemptStatus, string> = {
 };
 
 /** Data-kind edge stroke color. */
-export function edgeColor(kind: string | undefined, isDependency: boolean): string {
-  if (isDependency) return "#a8a29e"; // stone-400, dashed dependency
+export function edgeColor(kind: string | undefined, isDependency: boolean, edgeId?: string): string {
+  if (isDependency) return "#E2E8F0"; // neutral dashed arrow: dependency/order, not data
+  if (edgeId) {
+    // Give each connection its own deterministic hue so parallel edges remain
+    // traceable. The edge label still carries the semantic data kind.
+    let hash = 0;
+    for (let index = 0; index < edgeId.length; index += 1) {
+      hash = (hash * 31 + edgeId.charCodeAt(index)) >>> 0;
+    }
+    const hue = Math.round((hash * 137.508) % 360);
+    return `hsl(${hue} 78% 68%)`;
+  }
   if (kind && kind in KIND_COLORS) return KIND_COLORS[kind as PortKind];
   return "#78716c";
 }

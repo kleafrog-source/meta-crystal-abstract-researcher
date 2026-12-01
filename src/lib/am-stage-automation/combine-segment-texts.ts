@@ -30,6 +30,21 @@ export interface SelectedSegmentBriefInput {
   };
 }
 
+/** Accept only a concise user-facing Brief; discard provider reasoning wrappers. */
+export function extractCleanBriefResponse(value: string): string | null {
+  const source = value.trim();
+  const tagged = source.match(/<brief>\s*([\s\S]*?)\s*<\/brief>/iu);
+  const candidate = (tagged?.[1] ?? source).trim();
+  if (!candidate
+    || (!tagged && /<\/?(?:think|analysis|reasoning|brief)>/iu.test(candidate))
+    || /^(?:here(?:'s| is)\s+(?:a\s+)?thinking process|analysis\s*:|reasoning\s*:|chain of thought\s*:|let me think\b)/iu.test(candidate)
+    || /^\s*\d+[.)]\s/mu.test(candidate)
+    || /[\r\n]/u.test(candidate)
+    || /^[{[]/u.test(candidate)
+    || /^```/u.test(candidate)) return null;
+  return (candidate.match(/\S+/gu)?.length ?? 0) <= 60 ? candidate : null;
+}
+
 const object = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 
@@ -201,7 +216,7 @@ export function buildSelectedSegmentBriefInputs(
 
 export function buildSelectedSegmentBriefPrompt(segments: SelectedSegmentBriefInput[], trackDraft?: { sessionId: string; language: "en" | "ru"; text: string; snapshotUpdatedAt: string }): string {
   return JSON.stringify({
-    task: "Create one concise English audio Brief from only the explicitly selected source categories. Preserve ordered changes over time. Treat fragment rows without selected evidence as coverage metadata only, not as sound evidence. A center gap description is audio evidence only for its sent_audio_range, while target_range is a wider node attribution; do not imply the full target node was heard. Do not invent unsupported details.",
+    task: "Return only the final user-facing result: one concise English paragraph of at most 60 words. Do not include reasoning, analysis, a plan, steps, heading, preamble, quotation marks, Markdown, or JSON. Use only the explicitly selected source categories and preserve meaningful changes over time. Treat fragment rows without selected evidence as coverage metadata only, not as sound evidence. A center gap description is audio evidence only for its sent_audio_range, while target_range is a wider node attribution; do not imply the full target node was heard. Do not invent unsupported details.",
     source_policy: "Source categories are separate evidence. The status field explains unavailable or intentionally not_selected node results; do not infer that not_selected means a lost result.",
     ...(trackDraft ? { saved_track_draft: { source: "AM-Stage natural description", session_id: trackDraft.sessionId, language: trackDraft.language.toUpperCase(), snapshot_updated_at: trackDraft.snapshotUpdatedAt, text: trackDraft.text } } : {}),
     fragments: segments.map((segment) => ({ id: segment.id, time_seconds: { start: segment.startSeconds, end: segment.endSeconds }, ...segment.sources })),

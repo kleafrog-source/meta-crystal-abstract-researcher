@@ -12,6 +12,10 @@ import { addAssetReference, listAudioAssets, readAudioAsset, saveAudioAsset } fr
 import { listAllowedAudioImports, readAllowedAudioImport } from "@/lib/am-stage-automation/audio-import";
 import { isCandidateRunAlreadyAttempted, verifyRunOutcome } from "./run-verification";
 import { summarizeScenarioCatalog } from "./catalog-summary";
+import { agentArtifactRecord, defaultBudget, projectWithinBudget } from "@/lib/run-inspector/agent";
+import { enrichMeta, findArtifact, getCatalog } from "@/lib/run-inspector/catalog";
+import { getDoc, normalizePaths, searchArtifact } from "@/lib/run-inspector/doc";
+import { resolvePath } from "@/lib/run-inspector/path";
 
 type PreparedRun = {
   id: string;
@@ -139,25 +143,203 @@ function registerRunReadTools(server: McpServer) {
       return result({ ...snapshot, waitOutcome: snapshot.status === "not_found" ? "not_found" : ["finished", "failed", "stopped", "interrupted"].includes(String(snapshot.status)) ? "terminal" : "updated_or_timed_out" });
     } catch (error) { return failure(error); }
   });
-  server.registerTool("list_run_artifacts", { title: "List actual run artifacts", description: "List outputs and app-local URLs from a persisted Run; never invent missing results.", inputSchema: { runId: z.string().min(1).max(100) }, annotations: { readOnlyHint: true } }, async ({ runId }) => {
+}
+
+async function runInspectorRunContext(runId: string) {
+  const run = await getAutomationRun(runId);
+  if (!run) return { status: "not_found", runId };
+  const scenario = run.scenarioId ? await getAutomationScenario(run.scenarioId) : null;
+  const artifactKinds = run.stages.flatMap((stage) => stage.artifacts.map((artifact) => artifact.kind));
+  const requiredStageIds = new Set(run.plan.stages.filter((stage) => stage.requiredForGoal).map((stage) => stage.stageId));
+  const verification = verifyRunOutcome({
+    status: run.status,
+    stages: run.stages.map((stage) => ({ stageId: stage.stageId, status: stage.status, requiredForGoal: requiredStageIds.has(stage.stageId) })),
+    requiredResults: scenario?.definition?.requiredResults ?? [],
+    artifactKinds,
+  });
+  return {
+    runId: run.id,
+    status: run.status,
+    scenarioId: run.scenarioId,
+    complete: verification.complete,
+    requiredResults: scenario?.definition?.requiredResults ?? [],
+    optionalResults: scenario?.definition?.optionalResults ?? [],
+    artifactKinds,
+    bundleUrl: appLocalUrl(`/api/am-stage/automation/runs/${run.id}/export`),
+    verification,
+  };
+}
+
+async function verifiedInspectorArtifact(runId: string, artifactId: string) {
+  const run = await getAutomationRun(runId);
+  if (!run) return { error: { status: "not_found", runId } } as const;
+  const stageArtifact = run.stages.flatMap((stage) => stage.artifacts.map((artifact) => ({ stageId: stage.stageId, actionId: stage.actionId, ...artifact }))).find((artifact) => artifact.id === artifactId);
+  if (!stageArtifact) return { error: { status: "artifact_not_found_in_run", runId, artifactId } } as const;
+  const meta = await findArtifact(artifactId);
+  if (!meta || meta.runId !== runId) return { error: { status: "artifact_not_found_in_inspector", runId, artifactId } } as const;
+  return { run, stageArtifact, meta } as const;
+}
+
+function enrichInspectorRecord(meta: Awaited<ReturnType<typeof findArtifact>>, stageId?: string) {
+  if (!meta) return null;
+  let enriched = meta;
+  let payload: Record<string, unknown> = {};
+  try {
+    const doc = getDoc(meta);
+    enriched = enrichMeta(meta, doc);
+    if (doc && typeof doc === "object" && !Array.isArray(doc)) payload = doc as Record<string, unknown>;
+  } catch { /* Metadata remains useful when the artifact body cannot be parsed. */ }
+  const data = payload.data && typeof payload.data === "object" && !Array.isArray(payload.data) ? payload.data as Record<string, unknown> : {};
+  const description = payload.description && typeof payload.description === "object" && !Array.isArray(payload.description) ? payload.description as Record<string, unknown> : {};
+  const validation = description.schemaValidation && typeof description.schemaValidation === "object" && !Array.isArray(description.schemaValidation) ? description.schemaValidation as Record<string, unknown> : {};
+  return {
+    ...agentArtifactRecord(enriched),
+    stageId: stageId ?? null,
+    downloadUrl: appLocalUrl(`/api/run-inspector/artifacts/${meta.id}/raw?download=1`),
+    outputPort: typeof payload.outputPort === "string" ? payload.outputPort : null,
+    documentSchema: typeof data.schema === "string" ? data.schema : null,
+    schemaValid: typeof validation.ok === "boolean" ? validation.ok : null,
+    artifactRole: typeof description.artifactRole === "string" ? description.artifactRole : null,
+    serializedCodePointLength: typeof description.serializedCodePointLength === "number" ? description.serializedCodePointLength : null,
+    characterLimit: typeof description.characterLimit === "number" ? description.characterLimit : null,
+  };
+}
+
+function registerRunInspectorTools(server: McpServer) {
+  server.registerTool("run_inspector_list_artifacts", {
+    title: "Run Inspector: list artifact metadata",
+    description: "List bounded Run Inspector metadata only. Filter by runId/kind/validity/query; includes sections, keys and local file URLs, never full payloads. If runId is given, also returns persisted run completion verification and bundle URL.",
+    inputSchema: { runId: z.string().min(1).max(100).optional(), kind: z.string().max(120).optional(), validity: z.string().max(40).optional(), query: z.string().max(300).optional(), limit: z.number().int().min(1).max(100).optional() },
+    annotations: { readOnlyHint: true },
+  }, async ({ runId, kind, validity, query, limit }) => {
     try {
-      const run = await getAutomationRun(runId);
-      if (!run) return result({ status: "not_found", runId });
-      const scenario = run.scenarioId ? await getAutomationScenario(run.scenarioId) : null;
-      const artifacts = run.stages.flatMap((stage) => stage.artifacts.map((artifact) => ({ id: artifact.id, kind: artifact.kind, actionId: stage.actionId, stageId: stage.stageId, validity: artifact.validity, downloadUrl: appLocalUrl(`/api/am-stage/automation/runs/${run.id}/artifacts/${artifact.id}`) })));
-      const requiredStageIds = new Set(run.plan.stages.filter((stage) => stage.requiredForGoal).map((stage) => stage.stageId));
-      const verification = verifyRunOutcome({ status: run.status, stages: run.stages.map((stage) => ({ stageId: stage.stageId, status: stage.status, requiredForGoal: requiredStageIds.has(stage.stageId) })), requiredResults: scenario?.definition?.requiredResults ?? [], artifactKinds: artifacts.map((artifact) => artifact.kind) });
-      return result({ status: run.status, ...verification, requiredResults: scenario?.definition?.requiredResults ?? [], optionalResults: scenario?.definition?.optionalResults ?? [], artifacts, bundleUrl: appLocalUrl(`/api/am-stage/automation/runs/${run.id}/export`) });
+      const catalog = await getCatalog();
+      const needle = query?.trim().toLowerCase() ?? "";
+      const items = catalog.artifacts.filter((item) => (!runId || item.runId === runId) && (!kind || item.kind === kind) && (!validity || item.validity === validity) && (!needle || [item.kind, item.actionId, item.bankId, item.descriptionBrief, item.id].some((value) => value?.toLowerCase().includes(needle))));
+      const selected = items.slice(0, limit ?? 50);
+      const stages = runId ? (await getAutomationRun(runId))?.stages ?? [] : [];
+      const stageByArtifact = new Map(stages.flatMap((stage) => stage.artifacts.map((artifact) => [artifact.id, stage.stageId] as const)));
+      const artifacts = selected.map((meta) => enrichInspectorRecord(meta, stageByArtifact.get(meta.id)));
+      return result({
+        contract: "run-inspector.agent/v1",
+        matched: items.length,
+        returned: artifacts.length,
+        truncated: items.length > artifacts.length,
+        ...(runId ? { run: await runInspectorRunContext(runId) } : {}),
+        artifacts,
+      });
     } catch (error) { return failure(error); }
   });
-  server.registerTool("read_run_artifact", { title: "Read one verified run artifact", description: "Read one artifact only when it belongs to the supplied persisted Run.", inputSchema: { runId: z.string().min(1).max(100), artifactId: z.string().min(1).max(100) }, annotations: { readOnlyHint: true } }, async ({ runId, artifactId }) => {
+
+  server.registerTool("run_inspector_search_artifact", {
+    title: "Run Inspector: search artifact content",
+    description: "Search keys and text/numeric values in one artifact that belongs to the supplied persisted Run. Returns bounded matches and previews; use a returned path with run_inspector_read_paths to inspect its value.",
+    inputSchema: { runId: z.string().min(1).max(100), artifactId: z.string().min(1).max(100), query: z.string().min(2).max(200), scope: z.string().max(500).optional(), limit: z.number().int().min(1).max(50).optional() },
+    annotations: { readOnlyHint: true },
+  }, async ({ runId, artifactId, query, scope, limit }) => {
     try {
-      const run = await getAutomationRun(runId);
-      if (!run) return result({ status: "not_found", runId });
-      const match = run.stages.flatMap((stage) => stage.artifacts.map((artifact) => ({ stageId: stage.stageId, actionId: stage.actionId, ...artifact }))).find((artifact) => artifact.id === artifactId);
-      if (!match) return result({ status: "artifact_not_found", runId, artifactId });
-      const serialized = JSON.stringify(match.payload);
-      return serialized.length > 6000 ? result({ status: "too_large", runId, artifactId, length: serialized.length, downloadUrl: appLocalUrl(`/api/am-stage/automation/runs/${run.id}/artifacts/${artifactId}`) }) : result({ status: "ok", runId, artifact: match });
+      const verified = await verifiedInspectorArtifact(runId, artifactId);
+      if ("error" in verified) return result(verified.error);
+      const doc = getDoc(verified.meta);
+      const hits = searchArtifact(doc, query, { limit: limit ?? 20, scope: scope ?? "", nodeBudget: 100_000, maxDepth: 14 });
+      return result({ contract: "run-inspector.agent/v1", run: await runInspectorRunContext(runId), artifact: enrichInspectorRecord(verified.meta, verified.stageArtifact.stageId), query, scope: scope ?? "", returned: hits.length, hits: hits.map((hit) => ({ path: hit.path, match: hit.match, preview: hit.preview.slice(0, 240), type: hit.type })) });
+    } catch (error) { return failure(error); }
+  });
+
+  server.registerTool("run_inspector_read_paths", {
+    title: "Run Inspector: read bounded JSON paths",
+    description: "Read only explicitly requested JSON paths from an artifact verified to belong to the supplied persisted Run. Max 40 paths, depth 1–8, and maxChars 500–200000. Response reports missing paths, truncation and budget use.",
+    inputSchema: { runId: z.string().min(1).max(100), artifactId: z.string().min(1).max(100), paths: z.array(z.string().min(1).max(500)).max(40), depth: z.number().int().min(1).max(8).optional(), maxChars: z.number().int().min(500).max(200_000).optional() },
+    annotations: { readOnlyHint: true },
+  }, async ({ runId, artifactId, paths, depth, maxChars }) => {
+    try {
+      const verified = await verifiedInspectorArtifact(runId, artifactId);
+      if ("error" in verified) return result(verified.error);
+      const requestedPaths = normalizePaths(paths.join("\n")).slice(0, 40);
+      const selectedDepth = depth ?? 3;
+      const cap = maxChars ?? 12_000;
+      const budget = defaultBudget({ depth: selectedDepth, maxChars: cap });
+      const doc = getDoc(verified.meta);
+      const data: Record<string, unknown> = {};
+      const missing: Array<{ path: string; error: string }> = [];
+      const omitted: string[] = [];
+      let truncated = false;
+      const measure = () => { try { return JSON.stringify(data).length; } catch { return cap + 1; } };
+      for (const path of requestedPaths) {
+        const remaining = cap - measure() - path.length - 4;
+        if (remaining < 120) { truncated = true; missing.push({ path, error: "бюджет ответа исчерпан, путь не включён" }); continue; }
+        const resolved = resolvePath(doc, path);
+        if (!resolved.ok) { missing.push({ path, error: resolved.error }); continue; }
+        const fitted = projectWithinBudget(resolved.value, { ...budget, maxChars: remaining });
+        data[path] = fitted.value;
+        omitted.push(...fitted.omitted);
+        if (fitted.truncated) truncated = true;
+      }
+      const used = measure();
+      return result({ contract: "run-inspector.agent/v1", run: await runInspectorRunContext(runId), artifact: enrichInspectorRecord(verified.meta, verified.stageArtifact.stageId), data, missing, budget: { maxChars: cap, depth: selectedDepth, used, truncated: truncated || used >= cap, omitted: [...new Set(omitted)].slice(0, 20), nextStep: truncated || used >= cap ? "Ответ усечён: сузьте paths, уменьшите depth или увеличьте maxChars." : null } });
+    } catch (error) { return failure(error); }
+  });
+}
+
+async function findLatestFlowmusicTimelineV2() {
+  const runs = await listAutomationRuns({ scenarioId: "audio_to_brief_stage2", status: "finished", limit: 50 });
+  let inspectedRunCount = 0;
+  for (const summary of runs) {
+    const run = await getAutomationRun(summary.id);
+    if (!run || run.status !== "finished" || run.scenarioId !== "audio_to_brief_stage2") continue;
+    inspectedRunCount += 1;
+    const candidates = run.stages.flatMap((stage) => stage.artifacts.map((artifact) => ({ stage, artifact }))).filter(({ stage, artifact }) => {
+      const payload = artifact.payload && typeof artifact.payload === "object" ? artifact.payload as Record<string, unknown> : {};
+      const data = payload.data && typeof payload.data === "object" ? payload.data as Record<string, unknown> : {};
+      const description = payload.description && typeof payload.description === "object" ? payload.description as Record<string, unknown> : {};
+      const validation = description.schemaValidation && typeof description.schemaValidation === "object" ? description.schemaValidation as Record<string, unknown> : {};
+      return artifact.kind === "flowmusic-timeline"
+        && payload.outputPort === "result"
+        && data.schema === "FLOWMUSIC_PRIORITY_TIMELINE_V2"
+        && validation.schema === "FLOWMUSIC_PRIORITY_TIMELINE_V2"
+        && validation.ok === true
+        && ["flowmusic.export", "flowmusic.limit"].includes(stage.actionId);
+    });
+    const latest = candidates.at(-1);
+    if (!latest) continue;
+    return {
+      status: "found",
+      runId: run.id,
+      title: run.title,
+      finishedAt: run.finishedAt,
+      scenarioId: run.scenarioId,
+      artifactId: latest.artifact.id,
+      kind: latest.artifact.kind,
+      actionId: latest.stage.actionId,
+      stageId: latest.stage.stageId,
+      outputPort: "result",
+      documentSchema: "FLOWMUSIC_PRIORITY_TIMELINE_V2",
+      schemaValid: true,
+      downloadUrl: appLocalUrl(`/api/am-stage/automation/runs/${run.id}/artifacts/${latest.artifact.id}`),
+      inspectedRunCount,
+    };
+  }
+  return { status: "not_found", scenarioId: "audio_to_brief_stage2", requiredSchema: "FLOWMUSIC_PRIORITY_TIMELINE_V2", inspectedRunCount };
+}
+
+function registerLatestFlowmusicTimelineTool(server: McpServer) {
+  server.registerTool("find_latest_flowmusic_timeline", {
+    title: "Find latest valid FlowMusic Timeline V2",
+    description: "Return the newest finished audio_to_brief_stage2 Run and its final, schema-valid FLOWMUSIC_PRIORITY_TIMELINE_V2 result artifact URL. This tool performs the exact metadata checks. Do not read the artifact payload to find its URL.",
+    inputSchema: {},
+    annotations: { readOnlyHint: true },
+  }, async () => {
+    try { return result(await findLatestFlowmusicTimelineV2()); } catch (error) { return failure(error); }
+  });
+}
+
+function registerResultIntentTool(server: McpServer) {
+  server.registerTool("select_result_intent", { title: "Select an allowlisted result operation", description: "Use Laya typed Decision to choose only whether to export known finished-run results, clarify, or decline. It cannot execute the operation.", inputSchema: { userText: z.string().min(1).max(4000), runIds: z.array(z.string().min(1).max(100)).min(1).max(50) }, annotations: { readOnlyHint: true } }, async ({ userText, runIds }) => {
+    try {
+      const rows = await db.automationRun.findMany({ where: { id: { in: [...new Set(runIds)] }, status: "finished" }, select: { id: true } });
+      const knownRunIds = rows.map((row) => row.id);
+      const settings = await loadLLMSettings();
+      return result(await decideAutomationIntent({ text: userText, runIds: knownRunIds, model: settings.atomicDecisionModel, baseUrl: settings.atomicDecisionBaseUrl, apiKey: decisionApiKeyForEndpoint(settings.atomicDecisionBaseUrl, settings.atomicBaseUrl) }));
     } catch (error) { return failure(error); }
   });
 }
@@ -181,6 +363,9 @@ export function createMmssMcpServer(profile: "read" | "actions") {
       try { return result({ runs: await listAutomationRuns({ scenarioId, limit: limit ?? 20 }) }); } catch (error) { return failure(error); }
     });
     registerRunReadTools(server);
+    registerRunInspectorTools(server);
+    registerLatestFlowmusicTimelineTool(server);
+    registerResultIntentTool(server);
     return server;
   }
 
@@ -205,6 +390,7 @@ export function createMmssMcpServer(profile: "read" | "actions") {
       const available = await listAutomationScenarios();
       const decision = await selectAutomationScenario({
         text: userGoal,
+        proposedScenarioId: scenarioId,
         candidates: available.filter((item) => item.definition).map((item) => ({ id: item.id, title: item.title, acceptedInputs: item.definition?.acceptedInputs ?? [] })),
         hasAudio: true,
         hasBrief: Boolean(brief?.trim()),
@@ -250,32 +436,6 @@ export function createMmssMcpServer(profile: "read" | "actions") {
       if (!run) return result({ status: "not_found", runId });
       const requiredStageIds = new Set(run.plan.stages.filter((stage) => stage.requiredForGoal).map((stage) => stage.stageId));
       return result({ runId: run.id, status: run.status, scenarioId: run.scenarioId, title: run.title, currentStageId: run.currentStageId, error: run.lastErrorSummary, stages: run.stages.map((stage) => ({ stageId: stage.stageId, actionId: stage.actionId, status: stage.status, attempts: stage.attempts.map((attempt) => ({ attemptNumber: attempt.attemptNumber, status: attempt.status, error: attempt.error })) })), artifactCount: run.stages.reduce((total, stage) => total + stage.artifacts.length, 0), complete: run.status === "finished" && run.stages.filter((stage) => requiredStageIds.has(stage.stageId)).every((stage) => stage.status === "succeeded") });
-    } catch (error) { return failure(error); }
-  });
-  server.registerTool("list_run_artifacts", { title: "List actual run artifacts", description: "List artifacts from the selected run and generate app-local artifact and bundle URLs. Does not invent missing results.", inputSchema: { runId: z.string().min(1).max(100) }, annotations: { readOnlyHint: true } }, async ({ runId }) => {
-    try {
-      const run = await getAutomationRun(runId);
-      if (!run) return result({ status: "not_found", runId });
-      return result({ status: run.status, complete: run.status === "finished", artifacts: run.stages.flatMap((stage) => stage.artifacts.map((artifact) => ({ id: artifact.id, kind: artifact.kind, actionId: stage.actionId, stageId: stage.stageId, validity: artifact.validity, downloadUrl: `/api/am-stage/automation/runs/${run.id}/artifacts/${artifact.id}` }))), bundleUrl: `/api/am-stage/automation/runs/${run.id}/export` });
-    } catch (error) { return failure(error); }
-  });
-  server.registerTool("read_run_artifact", { title: "Read one verified run artifact", description: "Read one artifact only if it belongs to the supplied persisted Run.", inputSchema: { runId: z.string().min(1).max(100), artifactId: z.string().min(1).max(100) }, annotations: { readOnlyHint: true } }, async ({ runId, artifactId }) => {
-    try {
-      const run = await getAutomationRun(runId);
-      if (!run) return result({ status: "not_found", runId });
-      const match = run.stages.flatMap((stage) => stage.artifacts.map((artifact) => ({ stageId: stage.stageId, actionId: stage.actionId, ...artifact }))).find((artifact) => artifact.id === artifactId);
-      if (!match) return result({ status: "artifact_not_found", runId, artifactId });
-      const serialized = JSON.stringify(match.payload);
-      if (serialized.length > 6000) return result({ status: "too_large", runId, artifactId, length: serialized.length, downloadUrl: `/api/am-stage/automation/runs/${run.id}/artifacts/${artifactId}` });
-      return result({ status: "ok", runId, artifact: match });
-    } catch (error) { return failure(error); }
-  });
-  server.registerTool("select_result_intent", { title: "Select an allowlisted result operation", description: "Use Laya typed Decision to choose only whether to export known finished-run results, clarify, or decline. It cannot execute the operation.", inputSchema: { userText: z.string().min(1).max(4000), runIds: z.array(z.string().min(1).max(100)).min(1).max(50) }, annotations: { readOnlyHint: true } }, async ({ userText, runIds }) => {
-    try {
-      const rows = await db.automationRun.findMany({ where: { id: { in: [...new Set(runIds)] }, status: "finished" }, select: { id: true } });
-      const knownRunIds = rows.map((row) => row.id);
-      const settings = await loadLLMSettings();
-      return result(await decideAutomationIntent({ text: userText, runIds: knownRunIds, model: settings.atomicDecisionModel, baseUrl: settings.atomicDecisionBaseUrl, apiKey: decisionApiKeyForEndpoint(settings.atomicDecisionBaseUrl, settings.atomicBaseUrl) }));
     } catch (error) { return failure(error); }
   });
   return server;

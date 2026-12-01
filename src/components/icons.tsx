@@ -55,6 +55,7 @@ export {
   TrendingUp,
   Lightbulb,
   FileText,
+  FileSearch,
   Terminal,
   Pause,
   RotateCcw,

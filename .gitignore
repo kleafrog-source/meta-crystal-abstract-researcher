@@ -2,6 +2,7 @@
 
 # dependencies
 node_modules
+/.venv/
 /.pnp
 .pnp.*
 .yarn/*
@@ -80,6 +81,7 @@ server.log
 /prisma/*.db
 /prisma/*.db-*
 /prisma/*.db.*.bak
+/prisma/migrations/
 *.db
 *.sqlite
 *.sqlite3
@@ -126,7 +128,7 @@ python_engine/src/
 /data/cross-modal-consensus/
 /redesign-task-data/
 /tasks/
-
+/flowmusic-demo/
 # Local diagnostic logs and generated audit reports (keep them on disk, out of Git)
 /reports/
 /docs/automation-am2-capability-matrix.md
@@ -136,3 +138,11 @@ python_engine/src/
 /evidence-*.txt
 /0
 /1
+*.f32
+*.wav
+*.mp3
+audio.bin
+# Local Atomic Chat / Atomic Agent settings memo (never commit)
+/LOCAL-ATOMIC-SETUP.md
+.gitnexus/
+/.gitnexus/

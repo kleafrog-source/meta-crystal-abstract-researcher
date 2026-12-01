@@ -18,10 +18,16 @@ const siglip: FlowmusicInputArtifact = { artifactId: "siglip-1", actionId: "spec
   { id: "segment-2", parameters: [parameter("filter_cutoff", 0.6)] },
 ] } };
 
+// Frozen before the V2 export work from the existing deterministic fixture.
+// Keep this byte baseline so the human-readable V1 compatibility path can be
+// checked without rewriting saved Runs or depending on live model output.
+const FLOWMUSIC_V1_GOLDEN = "{\"schema\":\"FLOWMUSIC_PRIORITY_TIMELINE_V1\",\"audio\":{\"name\":\"fixture.wav\",\"duration_seconds\":6},\"sampling\":{\"interval_seconds\":3,\"node_interval_seconds\":3,\"smoothing\":\"weighted_median\"},\"modality_trust\":{\"method\":\"one_minus_normalized_softmax_entropy\",\"low_trust_threshold\":0.2,\"floor_weight\":0.15,\"divergence_threshold\":0.35,\"segments\":[{\"t\":0,\"clap_trust\":1,\"siglip_trust\":1,\"mean_shared_value_divergence\":0.29999999999999993,\"high_divergence_names\":[]},{\"t\":3,\"clap_trust\":1,\"siglip_trust\":1,\"mean_shared_value_divergence\":0.09999999999999998,\"high_divergence_names\":[]}]},\"clap_registry\":[\"filter_cutoff\"],\"siglip_registry\":[\"filter_cutoff\"],\"timeline\":[{\"t\":0,\"clap\":[[0,0.4]],\"siglip\":[[0,0.7]]},{\"t\":3,\"clap\":[[0,0.5]],\"siglip\":[[0,0.6]]}],\"dsp_graph\":{},\"events\":[],\"vocal_allocation_matrix\":true,\"validation\":{\"ok\":true,\"mode\":\"schema\"},\"sourcePlan\":\"plan-1\",\"sourceBanks\":[\"clap-1\",\"siglip-1\"]}";
+
 describe("AM2 FlowMusic export mapping", () => {
   it("builds the versioned timeline from ordered per-window CLAP then SigLIP banks", () => {
     const result = buildAutomationFlowmusicTimeline({ plan, banks: [clap, siglip], audioName: "fixture.wav", audioDurationSeconds: 6, settings: { blend: false, vocalMatrix: true } });
     expect(validateFlowmusicDocument(result.data)).toEqual([]);
+    expect(JSON.stringify(result.data)).toBe(FLOWMUSIC_V1_GOLDEN);
     expect(result.data).toMatchObject({
       schema: "FLOWMUSIC_PRIORITY_TIMELINE_V1", audio: { name: "fixture.wav", duration_seconds: 6 },
       sourcePlan: "plan-1", sourceBanks: ["clap-1", "siglip-1"], vocal_allocation_matrix: true,

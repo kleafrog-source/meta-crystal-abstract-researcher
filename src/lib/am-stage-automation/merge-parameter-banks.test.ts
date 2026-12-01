@@ -10,7 +10,7 @@ describe("mergeParameterBanks", () => {
   it("defines R with the existing bank actions and explicit ordered merge inputs", () => {
     const scenario = AUTOMATION_SCENARIOS.find((item) => item.id === "catalogue-bank-merge-r");
     expect(scenario?.stages.map((stage) => stage.actionId)).toEqual([
-      "brief.from_template", "text.qwen.resolved", "text.gemma.awtd", "data.merge",
+      "brief.from_template", "text.qwen.resolved", "text.gemma.awtd", "data.merge", "result.export_files",
     ]);
     expect(scenario?.acceptedInputs).toEqual(["templateVariables", "brief"]);
     expect(scenario?.stages[0].settings.effective.templateBrief).toBe("Ambient electronic cue with {{mood}} texture and {{space}} space");

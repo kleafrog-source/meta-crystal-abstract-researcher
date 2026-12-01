@@ -1,22 +1,17 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import {
   FlaskConical,
   Workflow,
-  Library,
   Sparkles,
   Brain,
   Settings,
   LayoutDashboard,
-  Cpu,
-  Activity,
-  Database,
-  CircleDot,
   Sliders,
   Search,
   BookOpen,
   ChevronLeft,
+  FileSearch,
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { SidebarSpoiler } from "./SidebarSpoiler";
@@ -29,19 +24,10 @@ import { useUiText } from "@/lib/ui-i18n";
 export type PageId =
   | "dashboard"
   | "generation"
-  | "pipelines"
   | "crystals"
   | "import"
-  | "enrichment"
   | "chat"
   | "semanticplane"
-  | "mmss"
-  | "metis"
-  | "metisresearch"
-  | "gwcollapser"
-  | "crystalpool"
-  | "torusatlas"
-  | "map"
   | "ragparametersv3"
   | "servicebay"
   | "combinatorialgenesis"
@@ -52,6 +38,7 @@ export type PageId =
   | "amstage"
   | "automation"
   | "atomicagent"
+  | "runinspector"
   | "metacrystalv3lab"
   | "whitespacediscovery"
   | "knowledgegraph"
@@ -92,6 +79,12 @@ const PRIMARY_NAV_ITEMS: NavItem[] = [
     label: "Atomic Agent",
     icon: <Brain className="h-4 w-4" />,
     description: "Task execution through the Atomic Agent runtime and approved MMSS tools",
+  },
+  {
+    id: "runinspector",
+    label: "Run Inspector",
+    icon: <FileSearch className="h-4 w-4" />,
+    description: "Read-only просмотр запусков AM-Stage, артефактов и выборочных проекций",
   },
   {
     id: "ragparametersv3",
@@ -159,35 +152,17 @@ const PRIMARY_NAV_ITEMS: NavItem[] = [
 ];
 
 const LEGACY_NAV_ITEMS: NavItem[] = [
-  { id: "crystals", label: "Библиотека AM-Crystal", icon: <Library className="h-4 w-4" />, description: "Архив кристаллов и связанные инструменты" },
-  { id: "semanticplane", label: "Semantic Plane", icon: <Brain className="h-4 w-4" />, description: "Legacy semantic generation profiles" },
-  { id: "mmss", label: "IRE", icon: <Cpu className="h-4 w-4" />, description: "Ingest · Retrain · Eval старого crystal-контура" },
-  { id: "metis", label: "Metis Lab", icon: <Cpu className="h-4 w-4" />, description: "Экспериментальная среда памяти Metis" },
-  { id: "metisresearch", label: "Metis Research", icon: <Database className="h-4 w-4" />, description: "Исследовательский контур Metis" },
-  { id: "gwcollapser", label: "GW-Collapser", icon: <Activity className="h-4 w-4" />, description: "Torus flow analysis" },
-  { id: "crystalpool", label: "GW Crystal Pool", icon: <Database className="h-4 w-4" />, description: "Пакетные операции GW-Collapser" },
-  { id: "torusatlas", label: "Torus Atlas", icon: <Database className="h-4 w-4" />, description: "Legacy torus visualization" },
-  { id: "map", label: "Map · Crystal UMAP", icon: <CircleDot className="h-4 w-4" />, description: "UMAP старой библиотеки кристаллов" },
   { id: "metacrystalv3lab", label: "Meta-Crystal V3 Lab", icon: <Brain className="h-4 w-4" />, description: "Мост от AM-Crystal к V3" },
 ];
 
 interface SidebarProps {
   active: PageId;
   onNavigate: (page: PageId) => void;
-  activeRuns: number;
   onClose?: () => void;
 }
 
-export function Sidebar({ active, onNavigate, activeRuns, onClose }: SidebarProps) {
+export function Sidebar({ active, onNavigate, onClose }: SidebarProps) {
   const t = useUiText();
-  const [engineOk, setEngineOk] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    fetch("/api/engine")
-      .then((r) => r.json())
-      .then((d) => setEngineOk(!!d.ok && !!d.engineOk))
-      .catch(() => setEngineOk(false));
-  }, []);
 
   return (
     <aside className="app-sidebar w-64 shrink-0 border-r border-border flex flex-col h-screen sticky top-0">
@@ -237,11 +212,6 @@ export function Sidebar({ active, onNavigate, activeRuns, onClose }: SidebarProp
                   {item.icon}
                 </span></TooltipTrigger><TooltipContent side="right" className="max-w-xs">{t(item.description)}</TooltipContent></Tooltip>
                 <span className="flex-1 text-left truncate">{t(item.label)}</span>
-                {item.id === "generation" && activeRuns > 0 && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 animate-pulse">
-                    {activeRuns}
-                  </span>
-                )}
               </button>
             </li>
           ))}
@@ -263,27 +233,6 @@ export function Sidebar({ active, onNavigate, activeRuns, onClose }: SidebarProp
       <div className="px-3 py-3 border-t border-border space-y-2">
         {onClose && <button onClick={onClose} className="mb-2 flex w-full items-center justify-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs text-muted-foreground hover:bg-sidebar-accent"><ChevronLeft className="h-3.5 w-3.5" />{t("Скрыть панель")}</button>}
         <AppearancePicker page={active} />
-        <div className="flex items-center justify-between text-[11px]">
-          <span className="text-muted-foreground">Engine</span>
-          <div className="flex items-center gap-1.5">
-            <span
-              className={cn(
-                "h-1.5 w-1.5 rounded-full",
-                engineOk === null
-                  ? "bg-yellow-500 animate-pulse"
-                  : engineOk
-                    ? "bg-emerald-500"
-                    : "bg-red-500",
-              )}
-            />
-            <span className={engineOk ? "text-emerald-300" : "text-muted-foreground"}>
-              {t(engineOk === null ? "проверка…" : engineOk ? "готов" : "недоступен")}
-            </span>
-          </div>
-        </div>
-        <div className="text-[10px] text-muted-foreground/60 px-1">
-          Активных задач: <span className="text-foreground">{activeRuns}</span>
-        </div>
       </div>
     </aside>
   );

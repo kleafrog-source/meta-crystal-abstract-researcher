@@ -5,14 +5,12 @@ import { useState } from "react";
 import { Chat } from "@/components/pages/Chat";
 import { Crystals } from "@/components/pages/Crystals";
 import { Dashboard } from "@/components/pages/Dashboard";
-import { Enrichment } from "@/components/pages/Enrichment";
 import { Import } from "@/components/pages/Import";
-import { Pipelines } from "@/components/pages/Pipelines";
-import { ArrowUpRight, Database, Download, LayoutDashboard, MessageSquare, Sparkles, Workflow } from "@/components/icons";
+import { ArrowUpRight, Database, Download, LayoutDashboard, MessageSquare } from "@/components/icons";
 import type { PageId } from "@/components/layout/Sidebar";
 import { Button } from "@/components/ui/button";
 
-type HubView = "home" | "dashboard" | "library" | "import" | "enrichment" | "chat" | "pipelines";
+type HubView = "home" | "dashboard" | "library" | "import" | "chat";
 
 export function AMCrystalHub({ onNavigate }: { onNavigate: (page: PageId) => void }) {
   const [view, setView] = useState<HubView>("home");
@@ -27,9 +25,7 @@ export function AMCrystalHub({ onNavigate }: { onNavigate: (page: PageId) => voi
           {view === "dashboard" && <Dashboard onNavigate={onNavigate} />}
           {view === "library" && <Crystals />}
           {view === "import" && <Import />}
-          {view === "enrichment" && <Enrichment />}
           {view === "chat" && <Chat />}
-          {view === "pipelines" && <Pipelines />}
         </div>
       </div>
     );
@@ -39,9 +35,7 @@ export function AMCrystalHub({ onNavigate }: { onNavigate: (page: PageId) => voi
     { id: "dashboard", title: "Legacy Dashboard", description: "Сводка старого контура мета-кристаллов.", icon: <LayoutDashboard className="h-5 w-5" /> },
     { id: "library", title: "Просмотр библиотеки", description: "Каталог и детали сохранённых AM-Crystal.", icon: <Database className="h-5 w-5" /> },
     { id: "import", title: "Импорт", description: "Импорт JSON с предварительным просмотром изменений.", icon: <Download className="h-5 w-5" /> },
-    { id: "enrichment", title: "Обогащение", description: "Детерминированное расширение старой базы.", icon: <Sparkles className="h-5 w-5" /> },
-    { id: "chat", title: "LLM-чат", description: "Локальный RAG-чат и сборка pipeline.", icon: <MessageSquare className="h-5 w-5" /> },
-    { id: "pipelines", title: "Пайплайны", description: "Редактор и запуск legacy pipeline.", icon: <Workflow className="h-5 w-5" /> },
+    { id: "chat", title: "LLM-чат", description: "Локальный RAG-чат по базе знаний.", icon: <MessageSquare className="h-5 w-5" /> },
   ];
 
   return (

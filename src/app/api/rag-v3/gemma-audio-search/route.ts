@@ -15,6 +15,7 @@ import type { ActiveParameter } from "@/lib/rag-v3/types";
 import { loadLLMSettings } from "@/lib/llm/factory";
 import { capabilityIsEnabled } from "@/lib/capability-registry";
 import { GEMMA_AUDIO_SAFE_CHUNK_SECONDS } from "@/lib/gemma-audio-contract";
+import { GEMMA_AUDIO_DEFAULT_SETTINGS, validateGemmaAudioSettings } from "@/lib/gemma-audio-settings";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -178,9 +179,17 @@ async function streamAudioSearch(request: Request, form: FormData) {
     const rangeDuration = Number.isFinite(requestedDuration) && requestedDuration >= 0.25
       ? Math.min(requestedDuration, durationSeconds - requestedOffset)
       : durationSeconds;
-    const windows = makeWindows(rangeDuration, Number(form.get("chunk_seconds")) || 30, Number(form.get("overlap_seconds")) || 0)
+    const formNumber = (key: string, fallback: number) => form.has(key) ? Number(form.get(key)) : fallback;
+    const requestSettings = {
+      topK: formNumber("top_k", GEMMA_AUDIO_DEFAULT_SETTINGS.topK),
+      chunkSeconds: formNumber("chunk_seconds", GEMMA_AUDIO_DEFAULT_SETTINGS.chunkSeconds),
+      overlapSeconds: formNumber("overlap_seconds", GEMMA_AUDIO_DEFAULT_SETTINGS.overlapSeconds),
+    };
+    const settingsError = validateGemmaAudioSettings(requestSettings);
+    if (settingsError) throw new MediaInputError(settingsError);
+    const windows = makeWindows(rangeDuration, requestSettings.chunkSeconds, requestSettings.overlapSeconds)
       .map((window) => ({ ...window, offset: window.offset + requestedOffset }));
-    const topK = Math.max(1, Math.min(100, Math.trunc(Number(form.get("top_k")) || 30)));
+    const topK = requestSettings.topK;
     const selectedDomainLayers = getSelectedLayers(form);
     const candidateNames = getCandidateNames(form);
     if (form.has("candidate_names") && !candidateNames?.length) throw new MediaInputError("candidate_names must be a non-empty list of valid catalogue technical names.");

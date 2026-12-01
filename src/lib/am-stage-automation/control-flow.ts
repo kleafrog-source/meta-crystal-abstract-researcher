@@ -1,4 +1,4 @@
-export type FlowArtifact = { artifactId?: string; actionId?: string; kind: string; validity?: string; data: unknown };
+export type FlowArtifact = { artifactId?: string; actionId?: string; kind: string; validity?: string; description?: Record<string, unknown>; data: unknown };
 export type FlowOperand = { type: "literal"; value: unknown } | { type: "binding"; binding: string; property?: string } | { type: "setting"; key: string };
 export type FlowCondition = { left: FlowOperand; op: string; right?: FlowOperand };
 export type FlowRule = { id: string; route: string; title?: string; condition: FlowCondition };
@@ -35,6 +35,7 @@ function operandValue(operand: FlowOperand, bindings: Record<string, FlowArtifac
   if (operand.property === "count") return rowsOf(artifact).length;
   if (operand.property === "kind") return artifact.kind;
   if (operand.property === "validity") return artifact.validity ?? "valid";
+  if (operand.property?.startsWith("description.")) return readPath(artifact.description, operand.property.slice("description.".length));
   return operand.property ? readPath(artifact.data, operand.property) : artifact.data;
 }
 
@@ -123,7 +124,7 @@ export function summarizeFlowArtifact(artifact: FlowArtifact) {
     { field: "kind", value: artifact.kind },
     { field: "count", value: total },
     { field: "validity", value: artifact.validity ?? "valid" },
-    ...parameters.slice(0, 20).map((parameter) => ({ field: String(parameter.technical_name ?? ""), value: String(parameter.current_value ?? parameter.default ?? "") })),
+    ...parameters.slice(0, 20).map((parameter) => ({ field: String(parameter.technical_name ?? ""), ...(parameter.current_value !== undefined && parameter.current_value !== null ? { value: String(parameter.current_value) } : {}), ...(typeof parameter.value_status === "string" ? { value_status: parameter.value_status } : {}) })),
   ];
   const fields = [...new Set(records.flatMap((record) => Object.keys(record)))];
   return {

@@ -34,6 +34,7 @@ const state = vi.hoisted(() => {
     plans,
     db: {
       $transaction: vi.fn(async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)),
+      automationScenario: { findMany: async () => [] },
       automationExecutorLock: { upsert: vi.fn(async () => ({})) },
     },
   };

@@ -4,6 +4,13 @@ import { applyFlowJoinPolicies, countFlowRows, evaluateFirstMatchRouter, evaluat
 const bank = (rows: Array<Record<string, unknown>>, artifactId = "bank-a") => ({ artifactId, actionId: "text.qwen.resolved", kind: "parameter-bank", validity: "valid", data: rows });
 
 describe("Automation data and control operators", () => {
+  it("can compare measured artifact-description values in a branch condition", () => {
+    const result = evaluateFlowCondition({ left: { type: "binding", binding: "input", property: "description.serializedCodePointLength" }, op: "lte", right: { type: "literal", value: 32000 } }, {
+      input: { kind: "flowmusic-timeline", description: { serializedCodePointLength: 31999 }, data: {} },
+    }, {});
+    expect(result).toMatchObject({ result: true, left: 31999, right: 32000, op: "lte" });
+  });
+
   it("counts bank entries and filters rows with AND-combined typed rules", () => {
     const input = bank([{ technical_name: "a", similarity: 0.8 }, { technical_name: "b", similarity: 0.2 }]);
     expect(countFlowRows(input).total).toBe(2);

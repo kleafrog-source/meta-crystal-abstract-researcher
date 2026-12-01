@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
-import { AUTOMATION_SCENARIOS } from "./catalog";
+import { ACTION_SUPPORTED, AUTOMATION_SCENARIOS } from "./catalog";
 import { validateScenarioDefinition } from "./planning";
 import { validateUserScenarioDefinition } from "./scenario-editor";
-import type { AutomationScenarioDefinition } from "./contracts";
+import { AUTOMATION_SCENARIO_PACKAGE_FORMAT, type AutomationScenarioDefinition, type AutomationScenarioPackage } from "./contracts";
 import type { AutomationActionId } from "./contracts";
+import { applyScenarioExportPolicy } from "./scenario-export-policy";
 
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const parseDefinition = (value: string) => JSON.parse(value) as AutomationScenarioDefinition;
@@ -36,6 +37,27 @@ async function seedBuiltInScenariosImpl() {
       const versionId = randomUUID();
       await tx.automationScenarioVersion.create({ data: { id: versionId, scenarioId: definition.id, version: nextVersion, definitionJson: JSON.stringify(nextDefinition), definitionHash: hash(nextDefinition), sourceVersion: existing.versions[0]?.version ?? null } });
       await tx.automationScenario.update({ where: { id: definition.id }, data: { title: definition.title, description: definition.description, currentVersionId: versionId } });
+    }, { timeout: 30_000 });
+  }
+  const userScenarios = await db.automationScenario.findMany({ where: { origin: "user", archivedAt: null }, include: { versions: { orderBy: { version: "desc" }, take: 1 } } });
+  for (const scenario of userScenarios) {
+    const current = scenario.versions[0];
+    if (!current) continue;
+    const source = parseDefinition(current.definitionJson);
+    const updated = applyScenarioExportPolicy(source);
+    if (JSON.stringify(source) === JSON.stringify(updated)) continue;
+    const definition = { ...updated, id: scenario.id, version: current.version + 1 };
+    const priorIssues = [...validateScenarioDefinition(source), ...validateUserScenarioDefinition(source)];
+    const issues = [...validateScenarioDefinition(definition), ...validateUserScenarioDefinition(definition)];
+    const introducedIssues = issues.filter((issue) => !priorIssues.includes(issue));
+    if (introducedIssues.length) {
+      console.warn(`[automation] skipped result export migration for ${scenario.id}; it would add validation errors: ${introducedIssues.join(" ")}`);
+      continue;
+    }
+    const versionId = randomUUID();
+    await db.$transaction(async (tx) => {
+      await tx.automationScenarioVersion.create({ data: { id: versionId, scenarioId: scenario.id, version: definition.version, definitionJson: JSON.stringify(definition), definitionHash: hash(definition), sourceVersion: current.version } });
+      await tx.automationScenario.update({ where: { id: scenario.id }, data: { currentVersionId: versionId, title: definition.title, description: definition.description } });
     }, { timeout: 30_000 });
   }
   await db.automationExecutorLock.upsert({ where: { id: "application" }, create: { id: "application" }, update: {} });
@@ -70,6 +92,105 @@ export async function createUserScenario(input: { id?: string; title: string; de
   if (existing) return { created: false, scenario: existing };
   const scenario = await db.automationScenario.create({ data: { id, origin: "user", title, description: input.description ?? definition.description, currentVersionId: versionId, versions: { create: { id: versionId, version: 1, definitionJson: JSON.stringify(definition), definitionHash } } } });
   return { created: true, scenario };
+}
+
+export class ScenarioPackageImportError extends Error {
+  constructor(message: string, readonly code: "INVALID_PACKAGE" | "SCENARIO_ID_CONFLICT", readonly status: 409 | 422) {
+    super(message);
+    this.name = "ScenarioPackageImportError";
+  }
+}
+
+type ScenarioImportMode = "single" | "multiple";
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
+const isFinitePointMap = (value: unknown) => isRecord(value) && Object.values(value).every((point) => isRecord(point) && typeof point.x === "number" && Number.isFinite(point.x) && typeof point.y === "number" && Number.isFinite(point.y));
+
+function scenarioDefinitionShapeIssues(value: unknown): string[] {
+  if (!isRecord(value)) return ["A scenario definition must be an object."];
+  const definition = value;
+  const issues: string[] = [];
+  for (const key of ["id", "title", "description", "goal"] as const) if (typeof definition[key] !== "string" || !definition[key].trim()) issues.push(`Definition field '${key}' must be a non-empty string.`);
+  if (typeof definition.id === "string" && !/^[a-zA-Z0-9_-]{1,100}$/u.test(definition.id)) issues.push("Scenario ID contains unsupported characters.");
+  if (!Number.isInteger(definition.version) || Number(definition.version) < 1) issues.push("Definition version must be a positive integer.");
+  if (!isStringArray(definition.acceptedInputs) || !isStringArray(definition.requiredResults) || !isStringArray(definition.optionalResults) || !isStringArray(definition.resultDestinations)) issues.push("Definition input and result lists must be string arrays.");
+  if (!isRecord(definition.preparationPolicies) || !isRecord(definition.defaultSettings)) issues.push("Definition policies and defaults must be objects.");
+  if (!Array.isArray(definition.stages) || definition.stages.length < 1 || definition.stages.length > 100) issues.push("A scenario must contain between 1 and 100 stages.");
+  else for (const [index, rawStage] of definition.stages.entries()) {
+    const stage = rawStage;
+    if (!isRecord(stage)) { issues.push(`Stage ${index + 1} must be an object.`); continue; }
+    for (const key of ["stageId", "actionId", "title", "role"] as const) if (typeof stage[key] !== "string" || !stage[key].trim()) issues.push(`Stage ${index + 1} field '${key}' must be a non-empty string.`);
+    if (typeof stage.actionId === "string" && !ACTION_SUPPORTED.has(stage.actionId as AutomationActionId)) issues.push(`Stage ${String(stage.stageId ?? index + 1)} has no registered executor handler for ${stage.actionId}.`);
+    if (!Array.isArray(stage.inputBindings) || stage.inputBindings.some((binding) => !isRecord(binding) || typeof binding.name !== "string" || typeof binding.from !== "string" || (binding.port !== undefined && typeof binding.port !== "string"))) issues.push(`Stage ${String(stage.stageId ?? index + 1)} has invalid input bindings.`);
+    if (!Array.isArray(stage.outputDefinitions) || stage.outputDefinitions.some((output) => !isRecord(output) || typeof output.port !== "string" || typeof output.kind !== "string" || typeof output.required !== "boolean")) issues.push(`Stage ${String(stage.stageId ?? index + 1)} has invalid output definitions.`);
+    if (!isRecord(stage.settings) || !isRecord(stage.settings.requested) || !isRecord(stage.settings.effective) || !["scenario_default", "automatic", "manual"].includes(String(stage.settings.origin))) issues.push(`Stage ${String(stage.stageId ?? index + 1)} has invalid settings.`);
+    if (typeof stage.requiredForGoal !== "boolean" || !["fail_run", "continue"].includes(String(stage.failurePolicy)) || !isStringArray(stage.allowedFallbacks) || typeof stage.available !== "boolean") issues.push(`Stage ${String(stage.stageId ?? index + 1)} has invalid execution policies.`);
+    if (stage.unavailableReason !== undefined && typeof stage.unavailableReason !== "string") issues.push(`Stage ${String(stage.stageId ?? index + 1)} has an invalid unavailableReason.`);
+  }
+  if (definition.editorLayout !== undefined) {
+    const layout = definition.editorLayout;
+    if (!isRecord(layout) || layout.schemaVersion !== 1 || !isFinitePointMap(layout.positions)) issues.push("Editor layout must use schema version 1 and finite x/y positions.");
+  }
+  return issues;
+}
+
+function validateScenarioPackage(value: unknown, mode: ScenarioImportMode): AutomationScenarioDefinition[] {
+  if (!isRecord(value) || value.format !== AUTOMATION_SCENARIO_PACKAGE_FORMAT || value.schemaVersion !== 1 || !Array.isArray(value.scenarios)) {
+    throw new ScenarioPackageImportError("Unsupported or malformed Automation scenario JSON package.", "INVALID_PACKAGE", 422);
+  }
+  const packageKeys = Object.keys(value);
+  if (packageKeys.some((key) => !["format", "schemaVersion", "scenarios"].includes(key))) throw new ScenarioPackageImportError("The package contains fields outside the scenario-definition format.", "INVALID_PACKAGE", 422);
+  const definitions = value.scenarios as unknown[];
+  if (definitions.length < (mode === "single" ? 1 : 2) || (mode === "single" && definitions.length !== 1) || definitions.length > 100) {
+    throw new ScenarioPackageImportError(mode === "single" ? "Single-scenario import requires exactly one definition." : "Multiple-scenario import requires 2 to 100 definitions.", "INVALID_PACKAGE", 422);
+  }
+  const ids = new Set<string>();
+  for (const [index, definition] of definitions.entries()) {
+    const issues = scenarioDefinitionShapeIssues(definition);
+    if (!issues.length && isRecord(definition)) {
+      if (ids.has(String(definition.id))) issues.push(`Duplicate scenario ID in package: ${String(definition.id)}.`);
+      ids.add(String(definition.id));
+      issues.push(...validateScenarioDefinition(definition as unknown as AutomationScenarioDefinition));
+      issues.push(...validateUserScenarioDefinition(definition as unknown as AutomationScenarioDefinition));
+    }
+    if (issues.length) throw new ScenarioPackageImportError(`Scenario ${index + 1}: ${issues.join(" ")}`, "INVALID_PACKAGE", 422);
+  }
+  return definitions as AutomationScenarioDefinition[];
+}
+
+/**
+ * Imports only current scenario definitions. The whole package is validated before one
+ * transaction creates any user scenarios; collisions never overwrite built-ins or users.
+ */
+export async function importScenarioPackage(value: unknown, mode: ScenarioImportMode) {
+  const sourceDefinitions = validateScenarioPackage(value, mode);
+  await seedBuiltInScenarios();
+  try {
+    return await db.$transaction(async (tx) => {
+      const ids = sourceDefinitions.map((definition) => definition.id);
+      const conflicts = await tx.automationScenario.findMany({ where: { id: { in: ids } }, select: { id: true } });
+      if (conflicts.length) throw new ScenarioPackageImportError(`Scenario ID conflict: ${conflicts.map((item) => item.id).join(", ")}. Nothing was imported.`, "SCENARIO_ID_CONFLICT", 409);
+      const imported: string[] = [];
+      for (const source of sourceDefinitions) {
+        const definition = { ...source, version: 1 };
+        const versionId = randomUUID();
+        await tx.automationScenario.create({ data: {
+          id: definition.id,
+          origin: "user",
+          title: definition.title,
+          description: definition.description,
+          currentVersionId: versionId,
+          versions: { create: { id: versionId, version: 1, sourceVersion: source.version, definitionJson: JSON.stringify(definition), definitionHash: hash(definition) } },
+        } });
+        imported.push(definition.id);
+      }
+      return { imported };
+    }, { timeout: 30_000 });
+  } catch (error) {
+    if (error instanceof ScenarioPackageImportError) throw error;
+    if (isRecord(error) && error.code === "P2002") throw new ScenarioPackageImportError("A scenario ID was created concurrently. Nothing was imported; reload the list and retry.", "SCENARIO_ID_CONFLICT", 409);
+    throw error;
+  }
 }
 
 export async function saveScenarioVersion(input: { id: string; expectedVersion: number; definition: AutomationScenarioDefinition; title?: string }) {

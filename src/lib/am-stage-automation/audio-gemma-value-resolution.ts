@@ -19,7 +19,7 @@ function segments(data: unknown): Segment[] | null {
 }
 
 function valueOf(record: ParameterRecord): number | string | undefined {
-  const value = record.current_value ?? record.default;
+  const value = record.current_value ?? (record.value_status === "selected" || record.value_status === "selected_matches_default" ? record.selected_value : undefined);
   return typeof value === "number" && Number.isFinite(value) || typeof value === "string" ? value : undefined;
 }
 
@@ -28,6 +28,22 @@ function resolveRecords(identities: ParameterRecord[], clap: ParameterRecord[], 
   const qwenByName = new Map(qwen.filter((item) => typeof item.technical_name === "string").map((item) => [item.technical_name as string, item]));
   return identities.map((identity) => {
     const name = typeof identity.technical_name === "string" ? identity.technical_name : "";
+    const canResolveValue = ["Range", "Select", "Toggle"].includes(String(identity.ui_element));
+    const alreadySelected = valueOf(identity);
+    if (!canResolveValue) {
+      return {
+        ...identity,
+        current_value: undefined,
+        suggested_value: undefined,
+        selected_value: undefined,
+        default: undefined,
+        catalogue_default: undefined,
+        value_status: "domain_unavailable",
+        source: "unselected",
+        selection_detail: "No declared selectable value domain for this parameter type.",
+        detail: "No declared selectable value domain for this parameter type.",
+      };
+    }
     const clapRecord = clapByName.get(name);
     const qwenRecord = qwenByName.get(name);
     const choices = [
@@ -35,15 +51,19 @@ function resolveRecords(identities: ParameterRecord[], clap: ParameterRecord[], 
       qwenRecord && { record: qwenRecord, source: "text_anchor", label: "Qwen value anchor", artifactId: sourceArtifactIds.qwen },
     ].filter((item): item is NonNullable<typeof item> => Boolean(item));
     const winner = choices.find((item) => valueOf(item.record) !== undefined);
-    const fallback = valueOf(identity) ?? 0;
+    const selected = winner ? valueOf(winner.record) : alreadySelected;
+    const status = selected === undefined ? "not_attempted" : identity.value_status === "selected_matches_default" && !winner ? "selected_matches_default" : "selected";
     return {
       ...identity,
-      current_value: winner ? valueOf(winner.record) : fallback,
-      suggested_value: winner ? valueOf(winner.record) : fallback,
-      source: winner?.source ?? "default",
-      detail: winner?.label ?? "Gemma identity · catalogue default fallback",
+      current_value: selected,
+      suggested_value: selected,
+      selected_value: selected,
+      value_status: status,
+      source: winner?.source ?? (selected === undefined ? "unselected" : identity.source),
+      detail: winner?.label ?? (selected === undefined ? "No explicit value was selected; catalogue defaults are not used." : identity.detail),
+      selection_detail: winner?.label ?? (selected === undefined ? "No explicit value was selected; catalogue defaults are not used." : identity.selection_detail),
       valueProvenance: {
-        sourceArtifactId: winner?.artifactId ?? sourceArtifactIds.identity ?? null,
+        sourceArtifactId: winner?.artifactId ?? (selected !== undefined ? sourceArtifactIds.identity : null) ?? null,
         sourceTechnicalName: name,
         sourceAction: winner?.source === "audio_similarity" ? "audio.clap.resolved" : winner?.source === "text_anchor" ? "text.qwen.resolved" : "audio.gemma.awtd",
       },
@@ -55,7 +75,7 @@ function segmentById(bank: BankInput, id: string): Segment | undefined {
   return segments(bank?.data)?.find((item) => item.id === id);
 }
 
-/** Resolve Audio Gemma identities deterministically with window-scoped CLAP > Qwen > identity default. */
+/** Resolve selectable Audio Gemma values deterministically with window-scoped CLAP > Qwen > explicit identity selection. */
 export function resolveAudioGemmaValues(identity: BankInput, clap?: BankInput, qwen?: BankInput): { data: unknown; count: number } {
   const identitySegments = segments(identity?.data);
   const clapSegments = segments(clap?.data);

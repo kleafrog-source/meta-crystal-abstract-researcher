@@ -23,23 +23,17 @@ describe("typed Automation graph", () => {
     expect(incompatibleScenarios).toEqual([]);
   });
 
-  it("requires voice presentation to consume an explicit Helm analysis result", () => {
-    const helm = AUDIO_PROFILE.stages.find((stage) => stage.actionId === "audio.analyze_helm")!;
-    const voice = AUDIO_PROFILE.stages.find((stage) => stage.actionId === "audio.assess_vocal_timbre")!;
-    expect(helm).toBeDefined();
-    expect(voice.inputBindings).toContainEqual({ name: "helm", from: `stage:${helm.stageId}`, port: "result" });
+  it("removes Helm-dependent analysis from the published audio profile", () => {
+    expect(AUDIO_PROFILE.stages.some((stage) => stage.actionId === "audio.analyze_helm")).toBe(false);
+    expect(AUDIO_PROFILE.stages.some((stage) => stage.actionId === "audio.assess_vocal_timbre")).toBe(false);
     expect(validateTypedAutomationGraph(AUDIO_PROFILE.stages)).toEqual([]);
     expect(validateUserScenarioDefinition(AUDIO_PROFILE)).toEqual([]);
-
-    const invalid = structuredClone(AUDIO_PROFILE.stages);
-    invalid.find((stage) => stage.actionId === "audio.assess_vocal_timbre")!.inputBindings = [];
-    expect(validateTypedAutomationGraph(invalid).join(" ")).toContain("missing required input 'helm'");
   });
 
   it("derives R's four typed nodes and preserves the explicit merge input order", () => {
     const graph = buildAutomationGraph(R.stages);
     expect(graph.nodes.map((node) => node.actionId)).toEqual(R.stages.map((stage) => stage.actionId));
-    expect(graph.edges.filter((edge) => edge.edgeKind === "data").map(({ from, fromPort, toPort }) => [from, fromPort, toPort])).toEqual([
+    expect(graph.edges.filter((edge) => edge.edgeKind === "data" && edge.to !== R.stages.at(-1)!.stageId).map(({ from, fromPort, toPort }) => [from, fromPort, toPort])).toEqual([
       [R.stages[0].stageId, "result", "brief"],
       [R.stages[0].stageId, "result", "brief"],
       [R.stages[1].stageId, "result", "qwenBank"],
@@ -87,10 +81,10 @@ describe("typed Automation graph", () => {
 
   it("models scenario I as two typed bank inputs and separate intersection/difference outputs", () => {
     expect(I.stages.map((stage) => stage.actionId)).toEqual([
-      "text.qwen.resolved", "text.gemma.awtd", "data.intersection", "data.difference",
+      "text.qwen.resolved", "text.gemma.awtd", "data.intersection", "data.difference", "result.export_files",
     ]);
     expect(validateTypedAutomationGraph(I.stages)).toEqual([]);
-    for (const stage of I.stages.slice(2)) {
+    for (const stage of I.stages.filter((item) => ["data.intersection", "data.difference"].includes(item.actionId))) {
       expect(stage.inputBindings.filter((binding) => binding.port !== "order").map((binding) => binding.name)).toEqual(["a", "b"]);
     }
   });
@@ -98,14 +92,17 @@ describe("typed Automation graph", () => {
   it("preserves B's three typed data edges from one SegmentPlan producer", () => {
     const graph = buildAutomationGraph(B.stages);
     expect(validateTypedAutomationGraph(B.stages)).toEqual([]);
-    expect(graph.edges.filter((edge) => edge.edgeKind === "data").map((edge) => [edge.from, edge.to, edge.toPort, edge.kind])).toEqual(
-      B.stages.slice(1).map((stage) => [B.stages[0]!.stageId, stage.stageId, "segmentPlan", "segment-plan"]),
-    );
+    const exporter = B.stages.find((stage) => stage.actionId === "result.export_files")!;
+    expect(graph.edges.filter((edge) => edge.edgeKind === "data").map((edge) => [edge.from, edge.to, edge.toPort, edge.kind])).toEqual([
+      ...B.stages.slice(1).filter((stage) => stage.inputBindings.some((binding) => binding.name === "segmentPlan" && binding.from === `stage:${B.stages[0]!.stageId}`)).map((stage) => [B.stages[0]!.stageId, stage.stageId, "segmentPlan", "segment-plan"]),
+      [B.stages[1]!.stageId, exporter.stageId, "sources", "parameter-bank"],
+      [B.stages[2]!.stageId, exporter.stageId, "sources", "parameter-bank"],
+    ]);
   });
 
   it("types D's explicit Gemma identity and Qwen value-anchor artifact inputs", () => {
     expect(D.stages.map((stage) => stage.actionId)).toEqual([
-      "brief.from_template", "text.gemma.awtd", "text.qwen.resolved", "text.gemma.resolved",
+      "brief.from_template", "text.gemma.awtd", "text.qwen.resolved", "text.gemma.resolved", "result.export_files",
     ]);
     expect(validateTypedAutomationGraph(D.stages)).toEqual([]);
     const graph = buildAutomationGraph(D.stages);
@@ -144,12 +141,12 @@ describe("typed Automation graph", () => {
   it("keeps F's server Stage-2 result distinct and connects only declared bundle input kinds", () => {
     expect(validateTypedAutomationGraph(F.stages)).toEqual([]);
     const graph = buildAutomationGraph(F.stages);
-    const bundleEdges = graph.edges.filter((edge) => edge.to === F.stages[5]!.stageId && edge.edgeKind === "data");
-    expect(bundleEdges.map((edge) => [edge.toPort, edge.kind])).toEqual([
-      ["source", "parameter-bank"], ["source", "parameter-bank"],
-    ]);
+    const bundle = F.stages.find((stage) => stage.actionId === "result.bundle")!;
+    const bundleEdges = graph.edges.filter((edge) => edge.to === bundle.stageId && edge.edgeKind === "data");
+    expect(bundleEdges.map((edge) => [edge.toPort, edge.kind])).toContainEqual(["source", "parameter-bank"]);
+    expect(bundleEdges.map((edge) => [edge.toPort, edge.kind])).toContainEqual(["export", "automation-export"]);
     expect(F.stages[4]!.actionId).toBe("stage2.server");
-    expect(F.stages[5]!.actionId).toBe("result.bundle");
+    expect(bundle.actionId).toBe("result.bundle");
   });
 
   it("keeps S's ordered two-bank Stage-2 inputs typed and distinct from merge", () => {
@@ -190,6 +187,7 @@ describe("typed Automation graph", () => {
     const advisor = { ...structuredClone(R.stages[3]!), actionId: "llm.advisor" as const, inputBindings: [] };
     const audioAnalysis = { ...structuredClone(R.stages[3]!), actionId: "audio.analyze" as const, inputBindings: [] };
     const resultBundle = { ...structuredClone(R.stages[3]!), actionId: "result.bundle" as const, inputBindings: [] };
+    const naturalDescription = { ...structuredClone(R.stages[3]!), actionId: "text_features.describe_llm" as const, outputDefinitions: [{ port: "result", kind: "natural-description", required: true }] };
     const qwen = R.stages[1]!;
     const gemmaIdentity = R.stages[2]!;
     const brief = R.stages[0]!;
@@ -203,6 +201,8 @@ describe("typed Automation graph", () => {
     expect(inputBindingNamesForConnection(audioAnalysis, segment, [...R.stages, segment], 1)).toEqual(["segmentPlan"]);
     expect(inputBindingNamesForConnection(advisor, R.stages[1]!, R.stages, 1)).toEqual(["steps"]);
     expect(inputBindingNamesForConnection(resultBundle, vocalSearch, O.stages, 1, "parameters")).toEqual(["source"]);
+    expect(compatibleOutputPortForTarget(resultBundle, naturalDescription, [...R.stages, naturalDescription], "description")).toBe("result");
+    expect(inputBindingNamesForConnection(resultBundle, naturalDescription, [...R.stages, naturalDescription], 1)).toEqual(["description"]);
     expect(inputBindingNamesForConnection(R.stages[1]!, brief, R.stages, 1)).toEqual(["brief"]);
     expect(inputBindingNamesForConnection(gemmaValues, gemmaIdentity, R.stages, 1)).toEqual(["identityBank", "identityBankB"]);
     expect(inputBindingNamesForConnection(gemmaValues, qwen, R.stages, 2)).toEqual(["qwenAnchors"]);

@@ -12,7 +12,7 @@ const MERGE_INPUT_ACTIONS = {
 } as const;
 const BANK_INPUT_ACTIONS = new Set(["text.qwen.resolved", "text.gemma.awtd", "text.gemma.resolved", "audio.clap.resolved", "spec.siglip.resolved", "audio.gemma.awtd", "audio.gemma.resolved", "stage2.client", "stage2.server"]);
 const CLIENT_STAGE2_INPUT_ACTIONS = new Set(["text.qwen.resolved", "text.gemma.awtd", "text.gemma.resolved", "audio.clap.resolved", "spec.siglip.resolved"]);
-const TEXT_INPUT_ACTIONS = new Set(["brief.from_template", "brief.from_crystal", "text.limit", "text.assemble", "llm.advisor"]);
+const TEXT_INPUT_ACTIONS = new Set(["brief.from_template", "brief.from_crystal", "brief.combine_segment_texts", "text.limit", "text.assemble", "llm.advisor"]);
 const mergeGroup = (kind: string | undefined) => kind === "parameter-bank" ? "parameter-bank"
   : kind === "record-set" ? "record-set"
     : ["brief", "text"].includes(String(kind)) ? "text" : null;
@@ -460,6 +460,7 @@ export function validateUserScenarioDefinition(definition: AutomationScenarioDef
     if (stage.actionId === "text.assemble") {
       const bindings = stage.inputBindings.filter((binding) => binding.port !== "order");
       const validSources = bindings.every((binding) => {
+        if (binding.from === "external:brief") return binding.name === "parts" && binding.port === undefined && definition.acceptedInputs.some((input) => input === "brief_only" || input === "audio_and_brief");
         const source = binding.from.startsWith("stage:") ? stagesById.get(binding.from.slice(6)) : undefined;
         return binding.name === "parts" && binding.port === "result" && Boolean(source && TEXT_INPUT_ACTIONS.has(source.actionId));
       });
@@ -533,7 +534,9 @@ export function validateUserScenarioDefinition(definition: AutomationScenarioDef
     if (stage.actionId === "flow.if") {
       const bindings = stage.inputBindings.filter((binding) => binding.port !== "order");
       const source = bindings.length === 1 && bindings[0]?.from.startsWith("stage:") ? stagesById.get(bindings[0].from.slice(6)) : undefined;
-      if (bindings.length !== 1 || bindings[0]?.name !== "input" || boundOutputKind(source, bindings[0]?.port) !== "parameter-bank") issues.push(`Stage ${stage.stageId} requires one parameter-bank input.`);
+      const kind = boundOutputKind(source, bindings[0]?.port);
+      if (bindings.length !== 1 || bindings[0]?.name !== "input" || !["parameter-bank", "flowmusic-timeline"].includes(String(kind))) issues.push(`Stage ${stage.stageId} requires one parameter-bank input or a FlowMusic Timeline input.`);
+      if (source && stage.outputDefinitions.some((output) => ["then", "else"].includes(output.port) && output.kind !== kind)) issues.push(`Stage ${stage.stageId} branch outputs must preserve the input kind ${String(kind)}.`);
       const problem = validateFlowCondition(stage.settings.effective.condition);
       if (problem) issues.push(`Stage ${stage.stageId} condition is invalid: ${problem}.`);
       continue;
@@ -632,9 +635,11 @@ export function validateUserScenarioDefinition(definition: AutomationScenarioDef
 /** The only editable scenario shape currently accepted as a Stage merge source. */
 export function isSupportedRMergePlan(plan: AutomationPlanDocument, runScenarioId: string, mergeStageId: string): boolean {
   const actions = ["brief.from_template", "text.qwen.resolved", "text.gemma.awtd", "data.merge"];
-  if (plan.scenarioRef.id !== runScenarioId || plan.stages.length !== actions.length
-    || plan.stages.some((stage, index) => stage.actionId !== actions[index])) return false;
-  const [brief, qwen, gemma, merge] = plan.stages;
+  const coreStages = plan.stages.filter((stage) => stage.actionId !== "result.export_files");
+  if (plan.scenarioRef.id !== runScenarioId || coreStages.length !== actions.length
+    || coreStages.some((stage, index) => stage.actionId !== actions[index])
+    || plan.stages.some((stage, index) => stage.actionId === "result.export_files" && index !== plan.stages.length - 1)) return false;
+  const [brief, qwen, gemma, merge] = coreStages;
   if (!brief || !qwen || !gemma || !merge || merge.stageId !== mergeStageId) return false;
   const bindings = merge.inputBindings.filter((binding) => binding.port !== "order");
   if (bindings.length !== 2) return false;

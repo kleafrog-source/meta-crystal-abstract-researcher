@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { buildSelectedSegmentBriefInputs, buildSelectedSegmentBriefPrompt, buildSegmentBriefInputs, buildSegmentBriefPrompt } from "./combine-segment-texts";
+import { buildSelectedSegmentBriefInputs, buildSelectedSegmentBriefPrompt, buildSegmentBriefInputs, buildSegmentBriefPrompt, extractCleanBriefResponse } from "./combine-segment-texts";
+
+describe("clean Brief model output", () => {
+  it("extracts the tagged final paragraph and ignores any outside wrapper", () => {
+    expect(extractCleanBriefResponse("untrusted preamble\n<brief>An intimate vocal take with restrained electronics.</brief>\nignored wrapper")).toBe("An intimate vocal take with restrained electronics.");
+  });
+
+  it("rejects reasoning, numbered steps, multiline wrappers, and overlong output", () => {
+    expect(extractCleanBriefResponse("Here's a thinking process:\n1. Analyze evidence")).toBeNull();
+    expect(extractCleanBriefResponse("1. First\n2. Second")).toBeNull();
+    expect(extractCleanBriefResponse("Brief line one\nMetadata line two")).toBeNull();
+    expect(extractCleanBriefResponse(Array(61).fill("word").join(" "))).toBeNull();
+  });
+
+  it("accepts one clean untagged paragraph for providers that omit optional delimiters", () => {
+    expect(extractCleanBriefResponse("An intimate vocal take with restrained electronics.")).toBe("An intimate vocal take with restrained electronics.");
+  });
+});
 
 const windows = [
   { id: "seg-1", startSeconds: 0, endSeconds: 12 },

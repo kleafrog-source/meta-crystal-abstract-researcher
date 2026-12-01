@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import type { AutomationExternalInputs, AutomationPlanDocument, AutomationScenarioDefinition, AutomationStageDefinition } from "./contracts";
 import { AUTOMATION_POLICY, resolveAutomationTemplateSettings, resolveAutomationTopK, resolveBriefTemplate } from "./policies";
 import { validateUserScenarioDefinition } from "./scenario-editor";
+import { GEMMA_AUDIO_DEFAULT_SETTINGS, resolveGemmaAudioSettings, validateGemmaAudioSettings } from "@/lib/gemma-audio-settings";
 
 const stable = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
@@ -46,12 +47,13 @@ export async function buildAutomationPreview(input: {
     if (inputs.audioDurationSeconds && endSeconds > inputs.audioDurationSeconds + 0.05) throw new Error("The audio range exceeds the confirmed asset duration.");
   }
   const selectedBrief = typeof inputs.brief === "string" ? inputs.brief.trim() : "";
+  const acceptsExternalBrief = base.acceptedInputs.some((accepted) => ["brief", "brief_only", "audio_and_brief"].includes(accepted));
   const audit = await getArtifactStatuses();
   const indexStatuses = Object.fromEntries(audit.artifacts.map((artifact) => [artifact.kind, artifact.status]));
   const settings = await loadLLMSettings();
   const textIndex = inputs.workspaceSnapshot?.textIndex === "embeddinggemma2" ? "embeddinggemma2" : "qwen3";
   const embeddingModel = await getConfiguredTextIndexModel(textIndex);
-  const allStages = base.stages.map((stage) => ({ ...stage, inputBindings: [...stage.inputBindings], outputDefinitions: [...stage.outputDefinitions], settings: { ...stage.settings, requested: { ...stage.settings.requested }, effective: { ...stage.settings.effective } } }));
+  const allStages = base.stages.map((stage) => ({ ...stage, inputBindings: [...stage.inputBindings], outputDefinitions: [...stage.outputDefinitions], settings: { ...stage.settings, requested: { ...stage.settings.requested }, effective: { ...stage.settings.effective }, ...(stage.settings.resolvedFrom ? { resolvedFrom: { ...stage.settings.resolvedFrom } } : {}) } }));
   const snapshot = inputs.workspaceSnapshot;
 
   const textSampleLimit = Math.max(1, Math.min(500, Math.trunc(Number(overrides.textLlmSampleLimit ?? 5) || 5)));
@@ -83,9 +85,9 @@ export async function buildAutomationPreview(input: {
   }
   const segmentProducer = allStages.find((stage) => stage.actionId === "audio.segment");
   if (segmentProducer) {
-    const requested = segmentProducer.settings.requested.locked === true
-      ? segmentProducer.settings.requested
-      : (overrides.segment as Record<string, unknown> | undefined) ?? segmentProducer.settings.requested;
+    // Locked scenario settings protect the saved definition; explicit planner
+    // overrides remain scoped to this run and do not mutate the stored scenario.
+    const requested = (overrides.segment as Record<string, unknown> | undefined) ?? segmentProducer.settings.requested;
     segmentProducer.settings = { requested, effective: { ...requested, maximumCount: Math.max(1, Math.min(AUTOMATION_POLICY.maximumSegmentCount, Math.trunc(Number(requested.maximumCount ?? AUTOMATION_POLICY.defaultSegmentMaximum)))) }, origin: Object.keys(overrides).includes("segment") ? "manual" : segmentProducer.settings.origin };
     for (const stage of allStages) {
       if (!consumesSegmentPlan(stage)) continue;
@@ -114,9 +116,6 @@ export async function buildAutomationPreview(input: {
       if (enabled && boundActions.filter((boundAction) => boundAction === actionId).length > 1) blockers.push({ code: "BRIEF_SOURCE_BINDING_AMBIGUOUS", message: `Selected ${label} has multiple bound producers. Keep one producer for this source category so no results are silently omitted.`, stageId: briefAssemblyStage.stageId });
     }
     if (assembly.executor === "ollama_model" && !assembly.model?.trim()) blockers.push({ code: "BRIEF_OLLAMA_MODEL_REQUIRED", message: "Choose an installed Ollama model for this Brief operation.", stageId: briefAssemblyStage.stageId });
-  }
-  if (base.id === "audio-to-brief" && (!inputs.audioRange || inputs.audioRange.durationSeconds <= 120)) {
-    blockers.push({ code: "AUDIO_TO_BRIEF_REQUIRES_LONG_AUDIO", message: "This route requires a selected audio range longer than 2 minutes." });
   }
   const selectedArtifactIds = [...new Set(inputs.selectedArtifactIds ?? [])];
   if (selectedArtifactIds.length) {
@@ -256,9 +255,11 @@ export async function buildAutomationPreview(input: {
             : binding.name === "segmentPlan" ? sourceAction === "audio.segment"
             : binding.name === "anchors" && stage.actionId === "audio.describe_gaps.lfm3" ? sourceAction === "text_features.describe_llm"
             : binding.name === "text" && stage.actionId === "text.limit" ? ["brief.from_crystal", "brief.from_template", "text.limit", "text.assemble", "llm.advisor"].includes(sourceAction)
-              : binding.name === "parts" && stage.actionId === "text.assemble" ? ["brief.from_crystal", "brief.from_template", "text.limit", "text.assemble"].includes(sourceAction)
+              : binding.name === "parts" && stage.actionId === "text.assemble" ? ["brief.from_crystal", "brief.from_template", "brief.combine_segment_texts", "text.limit", "text.assemble"].includes(sourceAction)
             : binding.name === "source" && stage.actionId === "result.bundle" ? allStages[sourceIndex].outputDefinitions.some((output) => output.port === (binding.port ?? "result") && output.kind === "parameter-bank")
-            : binding.name === "description" && stage.actionId === "result.bundle" ? allStages[sourceIndex].outputDefinitions.some((output) => output.port === (binding.port ?? "result") && ["description", "gap-descriptions", "transcription"].includes(output.kind))
+            : binding.name === "export" && stage.actionId === "result.bundle" ? allStages[sourceIndex].outputDefinitions.some((output) => output.port === (binding.port ?? "result") && output.kind === "automation-export")
+            : binding.name === "sources" && stage.actionId === "result.export_files" ? allStages[sourceIndex].outputDefinitions.some((output) => output.port === (binding.port ?? "result") && ["parameter-bank", "brief", "flowmusic-timeline"].includes(output.kind))
+            : binding.name === "description" && stage.actionId === "result.bundle" ? allStages[sourceIndex].outputDefinitions.some((output) => output.port === (binding.port ?? "result") && ["description", "natural-description", "gap-descriptions", "transcription"].includes(output.kind))
             : binding.name === "brief" ? ["brief.from_crystal", "brief.from_template", "audio.describe.lfm3", "audio.transcribe.lfm3", "text_features.reverse_query", "brief.combine_segment_texts", "text.assemble"].includes(sourceAction)
               || sourceAction === "data.merge" && allStages[sourceIndex].outputDefinitions.some((output) => output.port === (binding.port ?? "result") && ["brief", "text"].includes(output.kind))
             : binding.name === "snapshot" ? sourceAction === "text_features.build"
@@ -275,7 +276,14 @@ export async function buildAutomationPreview(input: {
         }
       } else if (binding.from.startsWith("external:")) {
         const externalName = binding.from.slice("external:".length);
-        if (externalName !== "audioRange") addStageBlocker(stage.stageId, "EXTERNAL_INPUT_UNKNOWN", `Input '${binding.name}' refers to an unsupported external input.`);
+        if (externalName === "selectedArtifactIds" && binding.name === "sources" && stage.actionId === "result.export_files") {
+          if (inputs.selectedArtifactIds?.length && inputs.selectedArtifactIds.some((id) => !/^[\w-]{1,100}$/u.test(id))) addStageBlocker(stage.stageId, "EXPORT_SOURCE_ID_INVALID", "Selected result-export sources contain an invalid artifact ID.");
+        } else if (externalName === "brief" && acceptsExternalBrief
+          && (binding.port === undefined || binding.port === "result")
+          && ((binding.name === "brief" && (needsBrief(stage.actionId) || stage.actionId === "audio.gemma.awtd"))
+            || (binding.name === "parts" && stage.actionId === "text.assemble"))) {
+          // The Brief is an explicit scenario input, resolved from plan.externalInputs at execution time.
+        } else if (externalName !== "audioRange") addStageBlocker(stage.stageId, "EXTERNAL_INPUT_UNKNOWN", `Input '${binding.name}' refers to an unsupported external input.`);
         else if (binding.name !== "audioRange" || stage.actionId !== "audio.segment") addStageBlocker(stage.stageId, "EXTERNAL_INPUT_SCHEMA_INCOMPATIBLE", `External audio range cannot be bound to '${binding.name}' on ${stage.actionId}.`);
       }
     }
@@ -306,8 +314,18 @@ export async function buildAutomationPreview(input: {
       const bankActions = bankBindings.map((binding) => allStages.find((source) => binding.from === `stage:${source.stageId}`)?.actionId);
       const planBindings = stage.inputBindings.filter((binding) => binding.port !== "order" && binding.name === "segmentPlan");
       const hasValidPlan = planBindings.length === 1 && allStages.some((source) => source.actionId === "audio.segment" && planBindings[0]?.from === `stage:${source.stageId}`);
-      if (!hasValidPlan || bankActions.length !== 2 || bankActions[0] !== "audio.clap.resolved" || bankActions[1] !== "spec.siglip.resolved") {
-        addStageBlocker(stage.stageId, "FLOWMUSIC_BINDINGS_INVALID", "Bind one audio.segment plan, then exactly two per-window banks in order: CLAP first and SigLIP second.");
+      const schemaVersion = stage.settings.effective.schemaVersion ?? stage.settings.requested.schemaVersion;
+      const windowSources = new Set(["audio.clap.resolved", "spec.siglip.resolved", "audio.gemma.awtd", "audio.gemma.resolved"]);
+      const globalSources = new Set(["text.qwen.resolved", "text.gemma.awtd", "text.gemma.resolved"]);
+      const validBankActions = bankActions.every((action) => windowSources.has(String(action)) || (schemaVersion === 2 && globalSources.has(String(action))));
+      const hasWindowSource = bankActions.some((action) => windowSources.has(String(action)));
+      const validBankContract = schemaVersion === 2
+        ? bankActions.length > 0 && validBankActions && hasWindowSource
+        : bankActions.length === 2 && bankActions[0] === "audio.clap.resolved" && bankActions[1] === "spec.siglip.resolved";
+      if (!hasValidPlan || !validBankContract) {
+        addStageBlocker(stage.stageId, "FLOWMUSIC_BINDINGS_INVALID", schemaVersion === 2
+          ? "Bind one audio.segment plan, at least one supported windowed source (CLAP, SigLIP, or Gemma audio), and only supported V2 windowed/global Timeline banks."
+          : "Bind one audio.segment plan, then exactly two per-window banks in order: CLAP first and SigLIP second.");
       }
     }
     if (stage.actionId === "text_features.build" && !(snapshot?.parameters?.length) && !dataSources.some((source) => ["text.qwen.resolved", "text.gemma.awtd", "text.gemma.resolved", "audio.clap.resolved", "spec.siglip.resolved", "audio.gemma.awtd", "audio.gemma.resolved", "stage2.client", "stage2.server"].includes(source.actionId) && stage.inputBindings.some((binding) => binding.port !== "order" && binding.from === `stage:${source.stageId}` && binding.name.startsWith("parameterBank")))) {
@@ -332,9 +350,7 @@ export async function buildAutomationPreview(input: {
 
   if (inputs.audioRange && !inputs.audioRange.assetId) blockers.push({ code: "AUDIO_RANGE_UNBOUND", message: "Audio range must be attached to a persistent audio asset." });
   const durationSeconds = inputs.audioRange?.durationSeconds ?? null;
-  const segmentRequest = segmentProducer?.settings.requested.locked === true
-    ? segmentProducer.settings.effective
-    : (overrides.segment as Record<string, unknown> | undefined) ?? segmentProducer?.settings.effective ?? {};
+  const segmentRequest = (overrides.segment as Record<string, unknown> | undefined) ?? segmentProducer?.settings.effective ?? {};
   const countLimit = Number(segmentRequest.maximumCount ?? AUTOMATION_POLICY.defaultSegmentMaximum);
   const intervalSeconds = Number(segmentRequest.intervalSeconds ?? AUTOMATION_POLICY.defaultSegmentIntervalSeconds);
   const countMode = segmentRequest.countMode === "exact" ? "exact" : segmentRequest.countMode === "automatic" ? "automatic" : "at_most";
@@ -344,12 +360,53 @@ export async function buildAutomationPreview(input: {
     : null;
   const requestedTopK = Number(overrides.topK ?? inputs.workspaceSnapshot?.topK ?? base.defaultSettings.topK ?? AUTOMATION_POLICY.defaultTopK);
   const topKDecision = resolveAutomationTopK({ requested: requestedTopK, automatic: inputs.workspaceSnapshot?.autoTopK === true, requestCount: usesNodes ? estimatedCount ?? 1 : 1 });
+  const actionSettingsOverrides = overrides.actionSettings && typeof overrides.actionSettings === "object" && !Array.isArray(overrides.actionSettings)
+    ? overrides.actionSettings as Record<string, Record<string, unknown>>
+    : {};
+  const explicitGemmaAudioTopKScenarioIds = new Set([
+    "audio_to_brief_stage2",
+    "brief_to_stage2",
+    "audio_and_brief_stage2",
+  ]);
   for (const stage of allStages) {
+    if (stage.actionId === "audio.gemma.awtd" || stage.actionId === "audio.gemma.resolved") {
+      const rawOverride = actionSettingsOverrides[stage.actionId] ?? {};
+      const preserveScenarioTopK = explicitGemmaAudioTopKScenarioIds.has(base.id)
+        && typeof stage.settings.requested.topK === "number";
+      const runOverride = {
+        ...(typeof rawOverride.topK === "number" ? { topK: rawOverride.topK } : !preserveScenarioTopK && typeof overrides.topK === "number" ? { topK: overrides.topK } : {}),
+        ...(typeof rawOverride.chunkSeconds === "number" ? { chunkSeconds: rawOverride.chunkSeconds } : {}),
+        ...(typeof rawOverride.overlapSeconds === "number" ? { overlapSeconds: rawOverride.overlapSeconds } : {}),
+      };
+      const resolved = resolveGemmaAudioSettings({
+        runOverride,
+        scenarioRequested: stage.settings.requested,
+        scenarioEffective: stage.settings.effective,
+        scenarioDefaultTopK: Number(base.defaultSettings.topK ?? GEMMA_AUDIO_DEFAULT_SETTINGS.topK),
+      });
+      const stageTopKDecision = resolveAutomationTopK({ requested: resolved.settings.topK, automatic: inputs.workspaceSnapshot?.autoTopK === true, requestCount: usesNodes ? estimatedCount ?? 1 : 1 });
+      const effective = { ...resolved.settings, topK: stageTopKDecision.effective };
+      const settingsError = validateGemmaAudioSettings(effective);
+      stage.settings = {
+        ...stage.settings,
+        effective: { ...stage.settings.effective, ...effective },
+        resolvedFrom: { ...resolved.source, topK: resolved.source.topK },
+      };
+      if (settingsError) blockers.push({ code: "GEMMA_AUDIO_SETTINGS_INVALID", message: settingsError, stageId: stage.stageId, action: stage.actionId });
+      continue;
+    }
     const stageTopK = Number(stage.settings.requested.topK ?? requestedTopK);
     const stageTopKDecision = resolveAutomationTopK({ requested: stageTopK, automatic: inputs.workspaceSnapshot?.autoTopK === true, requestCount: usesNodes ? estimatedCount ?? 1 : 1 });
     stage.settings.requested = { ...stage.settings.requested, topK: stageTopK };
     stage.settings.effective = { ...stage.settings.effective, topK: stageTopKDecision.effective };
     stage.settings.origin = stage.settings.origin === "manual" ? "manual" : stageTopKDecision.origin;
+  }
+  for (const item of route) {
+    const resolved = allStages.find((stage) => stage.stageId === item.stageId);
+    if (!resolved) continue;
+    item.settings = resolved.settings;
+    const invalidSettings = blockers.find((blocker) => blocker.stageId === item.stageId && blocker.code === "GEMMA_AUDIO_SETTINGS_INVALID");
+    if (invalidSettings) { item.readiness = "blocked"; item.readinessReason = invalidSettings.message; }
   }
   for (const stage of allStages) {
     const indexKinds = ACTION_INDEXES[stage.actionId] ?? (stage.actionId.startsWith("text.") ? ["composite"] : []);

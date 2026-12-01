@@ -1,0 +1,902 @@
+{
+  "SYNTHESIZED_MMSS_SYSTEM": {
+    "meta": {
+      "id": "am-core-music-suite-ux-route-variations",
+      "version": "0.1.0",
+      "language": "ru",
+      "status": "research_route_design",
+      "selection_rationale": "Вариации описывают разные способы исследования UX-путей, а не взаимоисключающие продуктовые или архитектурные решения."
+    },
+    "task": {
+      "objective": "Подготовить сравнимые маршруты исследования удобства и предсказуемости пользовательских путей Music Suite и AM-Core, чтобы находить переносимые UI-принципы до обсуждения интеграции MIDI, stems или изменения продукта.",
+      "operation": "explore_skill_application_routes",
+      "artifact_type": "MMSS JSON research-route table",
+      "foundation": "user-stated research goals and available local skills",
+      "working_mode": "explore",
+      "active_parameters": {
+        "variation_count": 7,
+        "min_elements": 2,
+        "max_elements": 3,
+        "template_style": "→",
+        "thematic_focus": "сравнимость, ясность состояния и предсказуемость UX-путей двух локальных музыкальных приложений",
+        "hardness": "balanced",
+        "active_principles": [
+          "P1",
+          "P2",
+          "P3",
+          "P4",
+          "P6",
+          "P7",
+          "P8",
+          "P9",
+          "P10"
+        ],
+        "constraints": [
+          "Маршруты сравниваются по одной схеме полей и не трактуются как конкурирующие продуктовые решения.",
+          "Не считать описанное затруднение доказанным UX-дефектом без прохождения сценария и наблюдений.",
+          "Не менять код и не выбирать интеграционную архитектуру.",
+          "MIDI, stems и mastering остаются возможными входами/выходами, а не целью этого UX-исследования."
+        ]
+      }
+    },
+    "artifact": {
+      "research_contract": {
+        "comparison_subjects": [
+          "Music Suite",
+          "AM-Core"
+        ],
+        "primary_path": "аудио → анализ → просмотр результата",
+        "shared_comparison_fields": [
+          "user_goal",
+          "music_suite_observation",
+          "am_core_observation",
+          "cross_app_comparison",
+          "evidence_required",
+          "transferable_ui_principle_candidate",
+          "data_needed_for_transfer"
+        ],
+        "interpretation_rule": "Наблюдения Music Suite и AM-Core записывать отдельно и снабжать claim_state; только после этого формулировать cross_app_comparison. Различать direct observation, user-reported friction, source-derived behavior, hypothesis и unknown. Переносить принцип или interaction pattern, а не считать интерфейсы эквивалентными.",
+        "artifact_table_row_shape": [
+          "Маршрут исследования",
+          "Наблюдение Music Suite",
+          "Наблюдение AM-Core",
+          "Сопоставление и ограничение вывода",
+          "Какое свидетельство собрать",
+          "Что можно перенести как UI-принцип",
+          "Какие данные нужны"
+        ]
+      },
+      "variations": [
+        {
+          "id": "route_01_end_to_end_audio_analysis_result",
+          "name": "Сквозной проход по одному реальному заданию",
+          "situation": "Нужно понять, где пользователь теряет ясность между выбором аудио, запуском анализа и просмотром результата.",
+          "research_level": "полный пользовательский путь",
+          "skills_and_elements": [
+            {
+              "name": "mmss-metacrystal-variation-generator",
+              "kind": "skill",
+              "contribution": "Различает маршруты исследования по фокусу; версия 0.2.0, draft-unvalidated."
+            },
+            {
+              "name": "mmss-adaptive-ux-laws-application",
+              "kind": "skill",
+              "contribution": "Собирает элементы и связи, отмечает UX-наблюдения и предложения; можно выбрать hybrid или deep multi-pass."
+            },
+            {
+              "name": "agent-skills:browser-testing-with-devtools",
+              "kind": "skill",
+              "contribution": "Позволяет подтвердить фактические состояния UI/DOM и запросы в браузере, если runtime доступен."
+            }
+          ],
+          "principles": [
+            "P1",
+            "P4",
+            "P7"
+          ],
+          "goal": "Сравнить завершение одного и того же намерения в обоих приложениях от входа до результата.",
+          "activation_template": "mmss-metacrystal-variation-generator → mmss-adaptive-ux-laws-application (hybrid) → agent-skills:browser-testing-with-devtools (read-only task trace)",
+          "comparison_row": {
+            "user_goal": "Выбрать аудио, пройти анализ, понять результат и определить следующий шаг.",
+            "music_suite_observation": {
+              "claim_state": "planned_check",
+              "summary": "Зафиксировать, как интерфейс показывает выбранный материал, текущий этап анализа, готовность результата и дальнейшие действия."
+            },
+            "am_core_observation": {
+              "claim_state": "planned_check",
+              "summary": "Зафиксировать те же категории состояния для соответствующего пользовательского пути AM-Core."
+            },
+            "cross_app_comparison": {
+              "claim_state": "not_assessed",
+              "summary": "Сопоставлять наблюдения по общей цели и одинаковой схеме полей; не считать различия функций доказательством UX-преимущества."
+            },
+            "evidence_required": [
+              "последовательность действий",
+              "видимые состояния на этапах выбора, выполнения и результата",
+              "неясности и необходимые пользователю пояснения"
+            ],
+            "transferable_ui_principle_candidate": "Ясно показывать выбранный материал, текущий этап, готовность результата и следующий доступный шаг.",
+            "data_needed_for_transfer": [
+              "идентичность источника",
+              "состояния выполнения и результата",
+              "происхождение и область действия результата",
+              "допустимые следующие действия"
+            ],
+            "status": "proposed_research_route"
+          },
+          "tradeoffs": [
+            "Самый прямой путь к исходной цели сравнения.",
+            "Чтобы сравнить приложения честно, нужно определить соответствующие задачи и одинаковые условия прохождения."
+          ]
+        },
+        {
+          "id": "route_02_selection_and_context",
+          "name": "Проверка выбранного объекта и контекста",
+          "situation": "Пользователь не всегда уверен, какой файл, диапазон, проект или сессия сейчас активны и на что повлияет следующее действие.",
+          "research_level": "вход и контекст",
+          "skills_and_elements": [
+            {
+              "name": "mmss-metacrystal-variation-generator",
+              "kind": "skill",
+              "contribution": "Выделяет отдельную ось ясности входного объекта; версия 0.2.0, draft-unvalidated."
+            },
+            {
+              "name": "mmss-adaptive-ux-laws-application",
+              "kind": "skill",
+              "contribution": "Фиксирует элементы, их отношения и короткие предложения улучшения в rapid capture или hybrid."
+            },
+            {
+              "name": "Выборочная фиксация состояния интерфейса",
+              "kind": "research method",
+              "contribution": "Записывает выбранный источник, активную область и видимый scope потенциального действия."
+            }
+          ],
+          "principles": [
+            "P2",
+            "P3",
+            "P6"
+          ],
+          "goal": "Выявить, насколько интерфейс помогает определить объект, контекст и последствия до запуска действия.",
+          "activation_template": "mmss-metacrystal-variation-generator → mmss-adaptive-ux-laws-application (rapid capture) → read-only selection/context walkthrough",
+          "comparison_row": {
+            "user_goal": "Убедиться, что сейчас выбран нужный материал и нужная часть проекта.",
+            "music_suite_observation": {
+              "claim_state": "planned_check",
+              "summary": "При парном проходе проверить, как Music Suite показывает активный файл/запуск, временное окно и связанную сессию."
+            },
+            "am_core_observation": {
+              "claim_state": "planned_check",
+              "summary": "При парном проходе проверить, как AM-Core показывает выбранный файл, диапазон анализа и активный контекст."
+            },
+            "cross_app_comparison": {
+              "claim_state": "not_assessed",
+              "summary": "Сопоставлять только одинаковые точки выбора одного и того же входного аудио."
+            },
+            "evidence_required": [
+              "видимые маркеры выбора",
+              "сценарии смены файла или диапазона",
+              "изменение контекста после навигации"
+            ],
+            "transferable_ui_principle_candidate": "Постоянно показывать выбранный объект и область действия рядом с командой, которая их использует.",
+            "data_needed_for_transfer": [
+              "asset/session identity",
+              "selected range",
+              "target scope of action"
+            ],
+            "status": "proposed_research_route"
+          },
+          "tradeoffs": [
+            "Узкий и быстрый проход.",
+            "Сам по себе не показывает предсказуемость длительного анализа или повторного открытия результата."
+          ]
+        },
+        {
+          "id": "route_03_progress_completion_failure",
+          "name": "Проверка статусов и обратной связи",
+          "situation": "Нужно понять, различает ли интерфейс ожидание, этап обработки, завершение, частичный результат и ошибку.",
+          "research_level": "состояния выполнения",
+          "skills_and_elements": [
+            {
+              "name": "mmss-metacrystal-variation-generator",
+              "kind": "skill",
+              "contribution": "Фокусирует маршрут на переходах между состояниями; версия 0.2.0, draft-unvalidated."
+            },
+            {
+              "name": "mmss-adaptive-ux-laws-application",
+              "kind": "skill",
+              "contribution": "Сопоставляет заметность обратной связи с текущим действием и записывает риски без объявления их доказанными."
+            },
+            {
+              "name": "agent-skills:browser-testing-with-devtools",
+              "kind": "skill",
+              "contribution": "При доступном runtime наблюдает DOM, сетевые запросы и фактические состояния обработки."
+            }
+          ],
+          "principles": [
+            "P3",
+            "P4",
+            "P10"
+          ],
+          "goal": "Сравнить, насколько система объясняет текущий статус, завершение и причину остановки.",
+          "activation_template": "mmss-metacrystal-variation-generator → mmss-adaptive-ux-laws-application (hybrid) → agent-skills:browser-testing-with-devtools (state/network observation)",
+          "comparison_row": {
+            "user_goal": "Понять, выполняется ли задача, что уже готово и почему задача остановилась.",
+            "music_suite_observation": {
+              "claim_state": "planned_check",
+              "summary": "Сравнить видимый этап, процент, terminal status, missing assets и доступность retry/cancel в Music Suite."
+            },
+            "am_core_observation": {
+              "claim_state": "planned_check",
+              "summary": "Зафиксировать busy/notice/error состояния, результаты сегментов и доступность остановки/повтора в AM-Core."
+            },
+            "cross_app_comparison": {
+              "claim_state": "not_assessed",
+              "summary": "Сравнить переходы и объяснение терминального результата только при одном типе задачи и сопоставимых условиях."
+            },
+            "evidence_required": [
+              "наблюдаемые UI-состояния",
+              "связанные запросы/ответы при доступности",
+              "путь после отмены или ошибки"
+            ],
+            "transferable_ui_principle_candidate": "Развести running, completed, partial и failed состояния и связать каждый с объяснимым следующим действием.",
+            "data_needed_for_transfer": [
+              "task identifier",
+              "stage/status",
+              "completed outputs",
+              "failure and retry semantics"
+            ],
+            "status": "proposed_research_route"
+          },
+          "tradeoffs": [
+            "Хорошо проверяет предсказуемость длительных задач.",
+            "Некоторые ошибки или задержки могут быть трудны для воспроизводимого безопасного наблюдения."
+          ]
+        },
+        {
+          "id": "route_04_result_meaning_and_next_action",
+          "name": "Результат, происхождение и следующий шаг",
+          "situation": "Пользователь видит кандидаты или результаты, но важно понять их источник, охват и допустимое продолжение.",
+          "research_level": "интерпретация результата",
+          "skills_and_elements": [
+            {
+              "name": "mmss-metacrystal-variation-generator",
+              "kind": "skill",
+              "contribution": "Разделяет маршрут по качеству интерпретации и действия после результата; версия 0.2.0, draft-unvalidated."
+            },
+            {
+              "name": "mmss-adaptive-ux-laws-application",
+              "kind": "skill",
+              "contribution": "Строит карту наблюдений о значимости, взаимосвязях и предложениях интерфейса."
+            },
+            {
+              "name": "Result-provenance inspection",
+              "kind": "research method",
+              "contribution": "Сверяет объяснение результата с доступными источником, диапазоном, методом и статусом проверки."
+            }
+          ],
+          "principles": [
+            "P1",
+            "P2",
+            "P9"
+          ],
+          "goal": "Понять, помогает ли интерфейс интерпретировать результат и выбрать осмысленный следующий шаг.",
+          "activation_template": "mmss-metacrystal-variation-generator → mmss-adaptive-ux-laws-application (deep multi-pass) → result-provenance inspection",
+          "comparison_row": {
+            "user_goal": "Понять, что означает результат и к какому материалу или действию он относится.",
+            "music_suite_observation": {
+              "claim_state": "planned_check",
+              "summary": "Проверить, какие сведения о запуске, метриках, маркерах, временной области и продолжении показывает Music Suite."
+            },
+            "am_core_observation": {
+              "claim_state": "planned_check",
+              "summary": "Проверить, какие сведения об источнике, модели/индексе, сегменте и кандидате показывает AM-Core."
+            },
+            "cross_app_comparison": {
+              "claim_state": "not_assessed",
+              "summary": "Сравнить понятность происхождения и scope результата, не приравнивая разные типы результата."
+            },
+            "evidence_required": [
+              "карточка или панель результата",
+              "доступная provenance-информация",
+              "путь к следующему действию и обратно к источнику"
+            ],
+            "transferable_ui_principle_candidate": "Показывать результат вместе с источником, областью применимости и безопасными вариантами продолжения.",
+            "data_needed_for_transfer": [
+              "source reference",
+              "time/range scope",
+              "method/model",
+              "verification state",
+              "candidate next actions"
+            ],
+            "status": "proposed_research_route"
+          },
+          "tradeoffs": [
+            "Ближе к переносимой части взаимодействия и данных.",
+            "Не определяет, какие именно действия должны менять музыкальную сессию."
+          ]
+        },
+        {
+          "id": "route_05_dense_automation_discoverability",
+          "name": "Обнаруживаемость в плотном Automation UI",
+          "situation": "Ранее переданное описание экрана указывает на плотный список доступных узлов; требуется выяснить, влияет ли это на нахождение и выбор действия.",
+          "research_level": "локальный участок интерфейса",
+          "skills_and_elements": [
+            {
+              "name": "mmss-metacrystal-variation-generator",
+              "kind": "skill",
+              "contribution": "Выделяет локальную ось обнаруживаемости, не обобщая её на всё приложение; версия 0.2.0, draft-unvalidated."
+            },
+            {
+              "name": "mmss-adaptive-ux-laws-application",
+              "kind": "skill",
+              "contribution": "Применяет rapid capture к конкретным элементам, отношениям и возможным улучшениям."
+            },
+            {
+              "name": "Сценарий поиска и выбора узла",
+              "kind": "research method",
+              "contribution": "Наблюдает, как пользователь находит нужный узел и понимает его входы, выходы и место в цепочке."
+            }
+          ],
+          "principles": [
+            "P2",
+            "P3",
+            "P5"
+          ],
+          "goal": "Отделить визуальную плотность от фактической сложности поиска, понимания и выбора узлов.",
+          "activation_template": "mmss-metacrystal-variation-generator → mmss-adaptive-ux-laws-application (rapid capture) → Automation node find-and-select scenario",
+          "comparison_row": {
+            "user_goal": "Найти нужный шаг/узел Automation и понять, как его безопасно включить в цепочку.",
+            "music_suite_observation": {
+              "claim_state": "planned_check",
+              "summary": "Для выбранной аналогичной задачи изучить, как Music Suite обнаруживает следующий доступный шаг и объясняет его действие."
+            },
+            "am_core_observation": {
+              "claim_state": "user_reported_hypothesis",
+              "summary": "Проверить сообщённое впечатление о плотном списке Automation: группировку, поиск, подписи и понимание связей узлов."
+            },
+            "cross_app_comparison": {
+              "claim_state": "not_assessed",
+              "summary": "Скриншотная плотность не равна дефекту; сначала наблюдать одинаковую задачу поиска действия."
+            },
+            "evidence_required": [
+              "реальный целевой сценарий",
+              "попытки поиска",
+              "вопросы/ошибки интерпретации",
+              "контекст скриншота Automation"
+            ],
+            "transferable_ui_principle_candidate": "Группировать действия по цели пользователя и показывать их роль и последствия до добавления в рабочий граф.",
+            "data_needed_for_transfer": [
+              "node labels",
+              "capability categories",
+              "input/output contract",
+              "chain state"
+            ],
+            "status": "hypothesis_from_user_report; needs task observation"
+          },
+          "tradeoffs": [
+            "Учитывает конкретное замечание пользователя.",
+            "Плотность на скриншоте сама по себе не является доказательством неудобства."
+          ]
+        },
+        {
+          "id": "route_06_reentry_retry_cancel_persistence",
+          "name": "Повторный вход, отмена и сохранность результата",
+          "situation": "Важно понять, можно ли вернуться к завершённой или прерванной задаче и безопасно продолжить, повторить либо отменить её.",
+          "research_level": "жизненный цикл результата",
+          "skills_and_elements": [
+            {
+              "name": "mmss-metacrystal-variation-generator",
+              "kind": "skill",
+              "contribution": "Фокусирует маршрут на переходах во времени и возврате в состояние; версия 0.2.0, draft-unvalidated."
+            },
+            {
+              "name": "mmss-adaptive-ux-laws-application",
+              "kind": "skill",
+              "contribution": "Формирует карту состояний и предложений, сохраняя пробелы и неопределённость."
+            },
+            {
+              "name": "Повторное открытие безопасного результата",
+              "kind": "research method",
+              "contribution": "Прослеживает сохранение, возврат, retry/cancel и влияние повторного действия на прежние данные."
+            }
+          ],
+          "principles": [
+            "P4",
+            "P6",
+            "P7"
+          ],
+          "goal": "Сравнить предсказуемость продолжения работы и защиты уже созданных результатов.",
+          "activation_template": "mmss-metacrystal-variation-generator → mmss-adaptive-ux-laws-application (hybrid) → result re-entry/retry/cancel walkthrough",
+          "comparison_row": {
+            "user_goal": "Вернуться к результату, понять его актуальность и безопасно продолжить работу.",
+            "music_suite_observation": {
+              "claim_state": "planned_check",
+              "summary": "Проверить повторное открытие проекта/запуска, актуальность результата и поведение повторного действия."
+            },
+            "am_core_observation": {
+              "claim_state": "planned_check",
+              "summary": "Проверить сохранение и повторное открытие AM-Stage/audio результатов, отмену и защиту от конфликта ревизий."
+            },
+            "cross_app_comparison": {
+              "claim_state": "not_assessed",
+              "summary": "Сопоставлять только одинаковый сценарий возврата; различия моделей сохранения оставить отдельными."
+            },
+            "evidence_required": [
+              "повторное открытие",
+              "повтор или отмена",
+              "состояние исходного и нового результата",
+              "понятность последствий"
+            ],
+            "transferable_ui_principle_candidate": "Явно различать исходный материал, сохранённую версию, новый запуск и отменённое действие.",
+            "data_needed_for_transfer": [
+              "session/result IDs",
+              "revision or freshness",
+              "operation lineage",
+              "undo/cancel semantics"
+            ],
+            "status": "proposed_research_route"
+          },
+          "tradeoffs": [
+            "Проверяет доверие и воспроизводимость за пределами первого экрана.",
+            "Нужен подходящий сценарий сохранения и повторного запуска в обоих приложениях."
+          ]
+        },
+        {
+          "id": "route_07_matched_task_comparison",
+          "name": "Парное сравнение эквивалентных задач",
+          "situation": "Нужно получить сопоставимую таблицу переноса принципов, не сравнивая разные уровни или несопоставимые функции.",
+          "research_level": "контролируемое сравнение приложений",
+          "skills_and_elements": [
+            {
+              "name": "mmss-metacrystal-variation-generator",
+              "kind": "skill",
+              "contribution": "Создаёт отличающийся маршрут с сопоставлением вместо отдельного UX-предложения; версия 0.2.0, draft-unvalidated."
+            },
+            {
+              "name": "mmss-adaptive-ux-laws-application",
+              "kind": "skill",
+              "contribution": "Использует одну и ту же схему наблюдений и UX-анализа для обеих сторон."
+            },
+            {
+              "name": "Парный протокол одинаковых задач",
+              "kind": "research method",
+              "contribution": "Фиксирует одинаковую цель, начальные условия, ожидаемый результат и поля таблицы для обоих приложений."
+            }
+          ],
+          "principles": [
+            "P2",
+            "P6",
+            "P8",
+            "P9"
+          ],
+          "goal": "Получить компактную таблицу «что помогает в Music Suite → где аналогичный шаг менее ясен в AM-Core → кандидат принципа → нужные данные».",
+          "activation_template": "mmss-metacrystal-variation-generator → mmss-adaptive-ux-laws-application (deep multi-pass) → matched-task comparison protocol",
+          "comparison_row": {
+            "user_goal": "Выполнить одинаково сформулированную задачу в обоих приложениях и сравнить путь.",
+            "music_suite_observation": {
+              "claim_state": "planned_check",
+              "summary": "Записать фактические действия и состояния Music Suite по одной заранее заданной задаче."
+            },
+            "am_core_observation": {
+              "claim_state": "planned_check",
+              "summary": "Записать те же поля для соответствующей задачи AM-Core, отмечая несовпадающие этапы."
+            },
+            "cross_app_comparison": {
+              "claim_state": "not_assessed",
+              "summary": "Сравнивать только парные этапы; не переносить преимущество с несопоставимой функции."
+            },
+            "evidence_required": [
+              "зафиксированное задание",
+              "одинаковая схема шагов",
+              "наблюдаемые состояния",
+              "уточнение пользователя о затруднениях"
+            ],
+            "transferable_ui_principle_candidate": "Переносить только взаимодействие, которое сохраняет смысл и помогает тому же пользовательскому намерению в целевой точке.",
+            "data_needed_for_transfer": [
+              "task definition",
+              "source/target interaction mapping",
+              "scope and provenance requirements",
+              "unresolved differences"
+            ],
+            "status": "proposed_research_route"
+          },
+          "tradeoffs": [
+            "Лучше всего соответствует итоговой таблице сравнения.",
+            "Требует заранее выбрать ограниченный набор сопоставимых задач и не расширять выводы за их пределы."
+          ]
+        }
+      ],
+      "conditional_starting_route": {
+        "status": "recommended_for_first_pass_not_executed",
+        "route_ref": "route_01_end_to_end_audio_analysis_result",
+        "sequence": "route_01 → один уточняющий маршрут по обнаруженному вопросу → route_07 для парного сравнения.",
+        "reason": "Route 01 исследует путь «выбор аудио → анализ → понимание результата». Следующий маршрут выбирается после наблюдений, чтобы углубить именно обнаруженный вопрос; route_07 сводит сопоставимые наблюдения.",
+        "next_checkpoint": "Выполнить базовый проход route_01; затем выбрать ровно один follow-up по возникшему вопросу и использовать route_07 для сопоставления. До фактических проходов не фиксировать выводы о UX."
+      },
+      "table_output_schema": {
+        "columns": [
+          "user_task",
+          "music_suite_observation",
+          "am_core_observation",
+          "friction_or_strength_evidence",
+          "candidate_transferable_principle",
+          "required_data_and_contracts",
+          "confidence_or_unknowns",
+          "follow_up_route"
+        ],
+        "claim_states": [
+          "directly_observed",
+          "planned_check",
+          "user_reported",
+          "source_inspected",
+          "hypothesis",
+          "unknown"
+        ],
+        "rule": "Не сводить наблюдения к общему числовому рейтингу без отдельной методики и сопоставимых данных."
+      },
+      "future_steps": [
+        {
+          "id": "step_01_select_one_task",
+          "status": "planned",
+          "purpose": "Зафиксировать одно задание, ожидаемый результат и одинаковые стартовые условия.",
+          "outputs": [
+            "task_path_audio_to_analysis_to_result"
+          ],
+          "stop_condition": "Задача не имеет ясного результата."
+        },
+        {
+          "id": "step_02_observe_music_suite",
+          "status": "planned",
+          "purpose": "Пройти сценарий в Music Suite и записать действия, состояния, затруднения и полезные сигналы.",
+          "outputs": [
+            "existing_completed_run_observation",
+            "chart_loading_state_observation"
+          ],
+          "stop_condition": "Runtime или нужный сценарий недоступен."
+        },
+        {
+          "id": "step_03_observe_am_core",
+          "status": "planned",
+          "purpose": "Пройти аналогичный сценарий в AM-Core по тем же полям наблюдения.",
+          "outputs": [
+            "audio_to_parameter_empty_state_observation"
+          ],
+          "stop_condition": "Сценарий нельзя сопоставить; зафиксировать различие вместо искусственного соответствия."
+        },
+        {
+          "id": "step_04_build_evidence_table",
+          "status": "planned",
+          "purpose": "Заполнить одинаковые строки и явно отметить прямое наблюдение, сообщение пользователя, гипотезу и unknown.",
+          "outputs": [
+            "route_01_separate_app_observations",
+            "evidence_gaps"
+          ],
+          "stop_condition": "Строка опирается только на неподтверждённое сходство."
+        },
+        {
+          "id": "step_05_choose_transfer_candidate",
+          "status": "planned",
+          "purpose": "Выбрать UI-принцип или interaction pattern, который сохраняет смысл в AM-Core, и определить необходимые данные.",
+          "outputs": [
+            "transfer_candidate",
+            "required_data_contract",
+            "non_goals"
+          ],
+          "decision_owner": "Пользователь",
+          "stop_condition": "Нет доказательства соответствия пользовательскому намерению."
+        },
+        {
+          "id": "step_06_defer_architecture_and_implementation",
+          "status": "planned",
+          "purpose": "Только после UX-выбора решить, требует ли кандидат новых данных, API, MIDI/stem поддержки или изменения UI.",
+          "outputs": [
+            "bounded_design",
+            "implementation_scope_if_requested"
+          ],
+          "stop_condition": "UX-ценность не подтверждена или контракт данных неясен."
+        }
+      ],
+      "execution_boundary": {
+        "completed_now": [
+          "Определены семь различающихся маршрутов UX-исследования",
+          "Задана единая структура сравнения с раздельными полями для двух приложений"
+        ],
+        "not_done": [
+          "Маршруты не применялись как конкретные пользовательские проходы",
+          "Наблюдения по конкретным экранам, файлам и запускам не входят в эту схему",
+          "UI, MIDI, stems и интеграционный код не изменялись"
+        ],
+        "scope_note": "Этот MMSS-JSON задаёт метод сравнения. Результаты будущего наблюдения следует записывать отдельно, сохраняя общий формат и уровень доказательности."
+      },
+      "route_selection_policy": {
+        "status": "recommended_research_sequence_not_executed",
+        "sequence": [
+          "route_01_end_to_end_audio_analysis_result",
+          "one_route_selected_from_observed_question",
+          "route_07_matched_task_comparison"
+        ],
+        "base_route": {
+          "route_ref": "route_01_end_to_end_audio_analysis_result",
+          "purpose": "Сравнить путь «выбор аудио → анализ → понимание результата»."
+        },
+        "choose_one_follow_up_by_question": [
+          {
+            "question": "Выбрано ли нужное аудио и понятен ли контекст?",
+            "route_ref": "route_02_selection_and_context"
+          },
+          {
+            "question": "Ясно ли, что происходит во время обработки?",
+            "route_ref": "route_03_progress_completion_failure"
+          },
+          {
+            "question": "Понятны ли результат, его происхождение и следующий шаг?",
+            "route_ref": "route_04_result_meaning_and_next_action"
+          },
+          {
+            "question": "Можно ли вернуться, повторить или отменить действие?",
+            "route_ref": "route_06_reentry_retry_cancel_persistence"
+          },
+          {
+            "question": "Как искать и выбирать шаг в Automation?",
+            "route_ref": "route_05_dense_automation_discoverability"
+          }
+        ],
+        "pairwise_synthesis": {
+          "route_ref": "route_07_matched_task_comparison",
+          "purpose": "Свести наблюдения Music Suite и AM-Core в сопоставимую таблицу только для парных этапов и одинаковой пользовательской задачи."
+        },
+        "selection_rule": "Route 01 задаёт базовую задачу. После наблюдения выбирается один уточняющий маршрут по возникшему вопросу; Route 07 используется для парного сравнения, а не как обязательный дополнительный UI-проход.",
+        "non_goals_and_constraints": [
+          "Маршрут не выбран заранее по наличию функции или технологии.",
+          "MIDI, stems и mastering учитываются только если входят в исследуемую пользовательскую задачу.",
+          "Эта последовательность задаёт план исследования; она не утверждает, что проходы или сравнения уже выполнены."
+        ]
+      },
+      "route_01_execution_contract": {
+        "status": "partially_observed_stopped_before_matched_input",
+        "purpose": "Зафиксировать нейтральный и повторяемый способ пройти базовую пользовательскую задачу в обоих приложениях.",
+        "unit_of_comparison": "Одно пользовательское намерение при сопоставимых начальных условиях; конкретный материал и результаты относятся к отдельной записи наблюдения.",
+        "shared_stages": [
+          {
+            "id": "select_source",
+            "prompt": "Что пользователь считает выбранным и чем интерфейс это подтверждает?",
+            "capture": [
+              "user_understanding",
+              "visible_selection_state",
+              "uncertainty"
+            ]
+          },
+          {
+            "id": "start_analysis",
+            "prompt": "Как пользователь начинает анализ и понимает ли ожидаемый эффект действия?",
+            "capture": [
+              "user_action",
+              "expected_effect",
+              "immediate_feedback"
+            ]
+          },
+          {
+            "id": "follow_progress",
+            "prompt": "Какие состояния видны во время выполнения и понятны ли переходы?",
+            "capture": [
+              "visible_state",
+              "progress_or_stage_feedback",
+              "wait_or_recovery_cues"
+            ]
+          },
+          {
+            "id": "interpret_result",
+            "prompt": "Может ли пользователь понять результат, его область действия и следующий шаг?",
+            "capture": [
+              "result_state",
+              "provenance_and_scope",
+              "available_next_action",
+              "remaining_uncertainty"
+            ]
+          }
+        ],
+        "per_app_record_fields": [
+          "user_goal",
+          "stage_id",
+          "direct_observation",
+          "evidence_reference",
+          "user_uncertainty_or_friction",
+          "recovery_or_next_action",
+          "claim_state"
+        ],
+        "comparison_rule": "Заполнять запись Music Suite и запись AM-Core отдельно; сопоставлять только соответствующие этапы. Несовпадающий или ненаблюдавшийся этап помечать unknown, не достраивать по сходству функций.",
+        "completion_condition": "Пользователь завершил базовую задачу в обоих приложениях на сопоставимых условиях либо явно зафиксировано, почему парный проход остановлен.",
+        "follow_up_rule": "После прохода выбрать не более одного уточняющего маршрута по реально возникшему вопросу; route_07 использовать для синтеза парных наблюдений, а не как отдельный UI-сценарий.",
+        "scope_boundary": "Протокол отделяет фиксируемые экранные факты от выводов. Попытка 2026-11-20 ниже содержит только непарные наблюдения и не является завершённым сравнением.",
+        "attempts": [
+          {
+            "id": "route_01_attempt_2026-11-20_01",
+            "observed_on": "2026-11-20",
+            "status": "stopped_before_analysis_no_comparable_start_state",
+            "method": "Codex in-app browser; read-only inspection. No analysis, upload, Run, or Apply was started.",
+            "stages": [
+              {
+                "id": "select_source",
+                "music_suite": {
+                  "claim_state": "directly_observed",
+                  "evidence_reference": "http://127.0.0.1:3002/",
+                  "observation": "Active file SPEZ.mp3; Run 5a98f432-f1ba-4ddb-8402-1f5cb2025a19. History row showed completed, 100%.",
+                  "uncertainty": "Content identity with an AM-Core asset was not established."
+                },
+                "am_core": {
+                  "claim_state": "directly_observed",
+                  "evidence_reference": "http://127.0.0.1:3000/audio-to-parameter",
+                  "observation": "No audio selected; duration 0:00.0; 0 points; CLAP/SigLIP actions disabled; SigLIP status checking/unknown.",
+                  "uncertainty": "No source was loaded in this page during inspection."
+                },
+                "comparison_state": "not_comparable_source_not_selected_in_am_core"
+              },
+              {
+                "id": "start_analysis",
+                "music_suite": {
+                  "claim_state": "directly_observed",
+                  "observation": "Analyze control available; not clicked."
+                },
+                "am_core": {
+                  "claim_state": "directly_observed",
+                  "observation": "CLAP and SigLIP run controls disabled while no audio is selected."
+                },
+                "comparison_state": "not_comparable_analysis_not_started"
+              },
+              {
+                "id": "follow_progress",
+                "music_suite": {
+                  "claim_state": "directly_observed_existing_ui_state",
+                  "observation": "History showed SPEZ.mp3 completed at 100%, while the active panel showed Idle, 0%, 0/11 charts and Chart data unavailable for this run.",
+                  "uncertainty": "The conflicting history and active-panel states were not reconciled."
+                },
+                "am_core": {
+                  "claim_state": "directly_observed_idle_empty_state",
+                  "observation": "No selected audio; analysis controls disabled."
+                },
+                "comparison_state": "not_comparable_different_task_states"
+              },
+              {
+                "id": "interpret_result",
+                "music_suite": {
+                  "claim_state": "directly_observed_incomplete_result_surface",
+                  "observation": "Completed history entry was visible, but active panel had no chart data or markers.",
+                  "uncertainty": "Cause of the discrepancy is unknown."
+                },
+                "am_core": {
+                  "claim_state": "not_observed_no_analysis_result",
+                  "observation": null
+                },
+                "comparison_state": "not_comparable_no_pair_of_results"
+              }
+            ],
+            "stop_reason": "No matched source or comparable initial state: Music Suite displayed an existing completed-history entry, while AM-Core had no selected audio. Music Suite also showed completed history alongside an idle active panel with unavailable charts. The pass stopped before analysis rather than infer equivalence or start a new task.",
+            "user_uncertainty_or_friction": "unknown; no end-to-end user task was performed.",
+            "recovery_or_next_action": "Establish the same source in both applications and reconcile the Music Suite history/active-panel discrepancy before performing the four stages."
+          }
+        ]
+      }
+    },
+    "provenance": {
+      "sources": [
+        {
+          "id": "src_generator_skill",
+          "kind": "user_supplied_skill",
+          "title": "mmss-metacrystal-variation-generator",
+          "locator": "Текст навыка в текущем сообщении; локальный файл C:/Users/abstract/.codex/skills/mmss-metacrystal-variation-generator/SKILL.md",
+          "version": "0.2.0",
+          "maturity": "test_candidate; draft-unvalidated",
+          "scope_used": "Explore mode; seven distinct research routes, parameter transparency, activation templates and provenance limits."
+        },
+        {
+          "id": "src_ux_skill",
+          "kind": "available_skill",
+          "title": "mmss-adaptive-ux-laws-application",
+          "locator": "C:/Users/abstract/.codex/skills/mmss-adaptive-ux-laws-application/SKILL.md",
+          "version": "0.1.0",
+          "maturity": "test_candidate",
+          "scope_used": "Rapid capture, hybrid and deep multi-pass UX observation; implementation is out of scope."
+        },
+        {
+          "id": "src_browser_skill",
+          "kind": "available_skill",
+          "title": "agent-skills:browser-testing-with-devtools",
+          "locator": "C:/Users/abstract/.codex/plugins/cache/openai-curated-remote/agent-skills/0.6.10/skills/browser-testing-with-devtools/SKILL.md",
+          "scope_used": "Read-only browser state, DOM and network inspection when runtime tools are available; do not fabricate observations."
+        },
+        {
+          "id": "src_codex_builtin_browser_route01_2026_11_20",
+          "kind": "runtime_observation",
+          "title": "Codex in-app browser: partial route_01 observation",
+          "locator": "http://127.0.0.1:3002/ and http://127.0.0.1:3000/audio-to-parameter",
+          "accessed_at": "2026-11-20",
+          "scope_used": "Read-only inspection of source selection, progress, and result states. No analysis, upload, Run, Apply, or model call was triggered; the applications were not in comparable starting states."
+        },
+        {
+          "id": "src_user_research_intent",
+          "kind": "user_requirement",
+          "title": "UX comparison direction",
+          "locator": "Previous user message",
+          "scope_used": "Compare selection clarity, analysis feedback, result return/provenance, retry/cancel, persistence and consequences; produce a compact comparison table."
+        },
+        {
+          "id": "src_automation_density_report",
+          "kind": "user_report",
+          "title": "Automation screen density observation",
+          "locator": "Earlier conversation description of a screenshot",
+          "scope_used": "Treat visual density as a question for task observation, not as a confirmed usability defect."
+        }
+      ],
+      "method_note": "Variation principles P1-P10 are task-level working lenses from the supplied skill. UX observations, proposed principles and future implementation needs remain distinct claim types."
+    },
+    "assumptions": [
+      "AM-Core remains the primary application and Music Suite contributes selective interaction patterns, unless later evidence changes this direction.",
+      "The first meaningful comparison is the audio-to-analysis-to-result path.",
+      "A portable result/provenance representation may be useful later, but no exchange contract is established by this UX research plan."
+    ],
+    "limitations": [
+      "Документ задаёт исследовательские маршруты и поля сравнения, а не результаты проверки интерфейсов.",
+      "Конкретные наблюдения, выбранные материалы и запуски в этот обобщённый слой не включаются.",
+      "Маршруты генератора являются рабочими вариантами, а не заявлением полноты или универсальной эффективности.",
+      "UX-эффективность, интеграция и требования к MIDI/stems здесь не устанавливаются."
+    ],
+    "validation": {
+      "checks": [
+        {
+          "id": "check_route_count",
+          "scope": "artifact.variations",
+          "method": "Count routes and verify each has a distinct research focus, 2-3 elements, a goal, comparison row and activation template.",
+          "status": "passed",
+          "findings": [
+            "Seven routes; each has 3 elements, a goal, a comparison row and an activation template."
+          ]
+        },
+        {
+          "id": "check_common_comparison_shape",
+          "scope": "artifact.variations[*].comparison_row",
+          "method": "Verify every route uses separate Music Suite and AM-Core observation fields, a cross-app comparison, evidence, transferable principle and data-needed fields.",
+          "status": "passed",
+          "findings": [
+            "Each route keeps the two app records separate and assigns claim_state to both observations and the comparison."
+          ]
+        },
+        {
+          "id": "check_evidence_boundaries",
+          "scope": "research_contract and execution_boundary",
+          "method": "Confirm runtime observations, planned checks and user-reported hypotheses remain distinct.",
+          "status": "passed",
+          "findings": [
+            "В схеме оставлены planned_check и not_assessed; конкретные наблюдения не представлены как общий вывод."
+          ]
+        },
+        {
+          "id": "check_json_syntax",
+          "scope": "artifact file",
+          "method": "Parse JSON with duplicate-key detection and validate route shape.",
+          "status": "passed",
+          "findings": [
+            "JSON parsed; no duplicate keys; seven unique routes and uniform comparison-row fields validated."
+          ]
+        },
+        {
+          "id": "check_route_01_execution_contract",
+          "scope": "artifact.route_01_execution_contract",
+          "method": "Verify that the base route uses shared stages, separate per-app records, a matching rule and a completion condition without run-specific observations.",
+          "status": "passed",
+          "findings": [
+            "The protocol is generic and marked not applied."
+          ]
+        }
+      ],
+      "warnings": [
+        "The next useful step is to execute one bounded comparative walkthrough, not to implement any UI change."
+      ]
+    },
+    "state": {
+      "task_outcome": "research_routes_prepared",
+      "implementation_status": "design_artifact_only",
+      "execution_status": "The artifact defines seven UX research routes, a common comparison schema, and a recommended sequence route_01 → one question-driven follow-up → route_07. A partial read-only route_01 observation was recorded; no matched-source walkthrough or cross-app result comparison was completed.",
+      "deployment_status": "not_applicable"
+    }
+  }
+}

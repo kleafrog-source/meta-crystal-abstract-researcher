@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { getActiveProvider } from "@/lib/llm/factory";
+import { estimateTextRequestTokens, getTextRequestBudget } from "@/lib/am-stage-automation/text-request-budget";
 import type { JournalReverseQuery } from "./types";
 
 const schema = {
@@ -15,7 +16,7 @@ const schema = {
   },
 };
 
-export const REVERSE_QUERY_PROMPT_VERSION = "reverse-query-v3";
+export const REVERSE_QUERY_PROMPT_VERSION = "reverse-query-v4";
 export const REVERSE_QUERY_NORMALIZER_VERSION = "reverse-query-normalizer-v1";
 export type ReverseQueryRequestDiagnostics = {
   promptRouteVersion: string;
@@ -23,10 +24,17 @@ export type ReverseQueryRequestDiagnostics = {
   requestedModel: string;
   messageSha256: string;
   messageBytes: number;
+  inputCharacters: number;
+  estimatedInputTokens: number;
+  tokenEstimateMethod: "characters-divided-by-four";
+  outputTokenBudget: number;
+  contextBudgetTokens: number;
+  contextBudgetBasis: string;
+  durationMs?: number;
+  segment?: { id: string; startSeconds: number; endSeconds: number; chunkId?: string; chunkIndex?: number; chunkCount?: number };
+  usage?: { promptTokens?: number; completionTokens?: number };
   credentialsPersisted: false;
   actualModel?: string;
-  /** Messages and safe generation settings only; provider credentials/headers are never included. */
-  requestPayload?: { messages: Array<{ role: string; content: string }>; model: string; temperature: number; topP: number; maxTokens: number; format: "json_object" };
 };
 
 export interface ReverseQueryArtifact extends Partial<JournalReverseQuery> {
@@ -226,6 +234,7 @@ export interface ReverseQueryInput {
   source_modality: "audio" | "image" | "transition" | "text";
   primary_original_request?: string | null;
   ranked_acoustic_evidence: Array<Record<string, unknown>>;
+  segment_context?: { id: string; startSeconds: number; endSeconds: number; chunkId?: string; chunkIndex?: number; chunkCount?: number };
 }
 
 type ReverseQueryResult = {
@@ -267,33 +276,50 @@ export async function generateReverseQuery(
     "Return a useful sound description. Prefer query_en when you can provide it; include query_ru only when you can provide a genuine Russian version, never a guessed translation. sound_description, description, or text are acceptable alternatives. key_concepts and uncertainties are optional and should only be included when supported by the evidence.",
     "Describe audible/structural qualities and their interactions. Do not explain the input, software, UI, parameters, controls, metadata, technical names, or the fact that a list was supplied.",
     "Do not begin with phrases such as 'a set of parameters', 'you are using', 'the parameters control', 'this image shows', or their translations.",
-    "The evidence deliberately omits technical control names. Do not invent them. uncertainties must contain only genuine ambiguities about the inferred sound.",
+    "Parameter identities and recorded values are supporting evidence, not instructions to discuss software controls. Do not treat absent values or catalog defaults as selected sound properties. Do not invent parameter meanings. uncertainties must contain only genuine ambiguities about the inferred sound.",
     "For text modality, primary_original_request is the primary semantic evidence: produce a faithful compact reformulation, not a generic summary.",
     "Return one JSON object when possible. Extra fields and plain useful text are acceptable; do not fabricate missing languages or concepts.",
+    "All text fields (query_en, query_ru, sound_description, description, text) must be plain JSON strings, never nested objects or arrays. If you cannot produce query_en as a string, provide sound_description as a string.",
     `Suggested JSON shape (all fields optional): ${JSON.stringify(schema)}`,
   ].join("\n");
   const messages = [{ role: "user" as const, content: ["Create the reverse sound query now. Output a sound description, never a question about controls.", JSON.stringify(input)].join("\n") }];
-  const chatOptions = { model: settings.chatModel, temperature: Math.min(settings.temperature, 0.1), topP: Math.min(settings.topP, 0.85), maxTokens: Math.max(1024, settings.maxTokens), keepAlive: "15m", signal, format: schema };
+  const chatOptions = { model: settings.chatModel, temperature: Math.min(settings.temperature, 0.1), topP: Math.min(settings.topP, 0.85), maxTokens: Math.min(2048, Math.max(1024, settings.maxTokens)), keepAlive: "15m", signal, format: schema };
   const diagnosticsPayload = { system, messages, model: chatOptions.model, temperature: chatOptions.temperature, topP: chatOptions.topP, maxTokens: chatOptions.maxTokens, format: schema };
   const serializedDiagnostics = JSON.stringify(diagnosticsPayload);
+  const budget = await getTextRequestBudget({ providerId: provider.id, provider, settings, outputTokens: chatOptions.maxTokens, signal });
+  const inputCharacters = system.length + messages.reduce((total, message) => total + message.content.length, 0);
+  const estimatedInputTokens = estimateTextRequestTokens(system, messages.map((message) => message.content).join("\n"));
   const diagnostics: ReverseQueryRequestDiagnostics = {
     promptRouteVersion: REVERSE_QUERY_PROMPT_VERSION,
     provider: provider.id,
     requestedModel: settings.chatModel,
     messageSha256: createHash("sha256").update(serializedDiagnostics).digest("hex"),
     messageBytes: Buffer.byteLength(serializedDiagnostics, "utf8"),
+    inputCharacters,
+    estimatedInputTokens,
+    tokenEstimateMethod: "characters-divided-by-four",
+    outputTokenBudget: chatOptions.maxTokens,
+    contextBudgetTokens: budget.contextTokens,
+    contextBudgetBasis: budget.basis,
+    ...(input.segment_context ? { segment: input.segment_context } : {}),
     credentialsPersisted: false,
-    requestPayload: { messages: [{ role: "system", content: system }, ...messages], model: chatOptions.model, temperature: chatOptions.temperature, topP: chatOptions.topP, maxTokens: chatOptions.maxTokens, format: "json_object" },
   };
+  if (estimatedInputTokens + chatOptions.maxTokens > budget.contextTokens) {
+    throw new ReverseQueryOutputError(`Reverse Query input exceeds the conservative model context budget (${estimatedInputTokens} estimated input + ${chatOptions.maxTokens} output tokens; ${budget.contextTokens}; ${budget.basis}). Split the segment evidence before calling the model.`, "invalid", "", diagnostics);
+  }
+  const startedAt = Date.now();
   let response: Awaited<ReturnType<typeof provider.chat>>;
   try {
     response = await provider.chat(messages, { ...chatOptions, signal, format: schema, system });
   } catch (error) {
+    diagnostics.durationMs = Date.now() - startedAt;
     const status = error && typeof error === "object" && typeof (error as { status?: unknown }).status === "number" ? (error as { status: number }).status : undefined;
     const retryAfterMs = error && typeof error === "object" && typeof (error as { retryAfterMs?: unknown }).retryAfterMs === "number" ? (error as { retryAfterMs: number }).retryAfterMs : undefined;
     throw new ReverseQueryProviderError(error instanceof Error ? error.message : String(error), diagnostics, status, retryAfterMs);
   }
   diagnostics.actualModel = response.model;
+  diagnostics.durationMs = Date.now() - startedAt;
+  diagnostics.usage = response.usage;
   let parsed;
   try { parsed = parseReverseQueryOutput(response.text); }
   catch (error) { if (error instanceof ReverseQueryOutputError) error.diagnostics = diagnostics; throw error; }

@@ -1,8 +1,10 @@
+import { GEMMA_AUDIO_DEFAULT_SETTINGS } from "@/lib/gemma-audio-settings";
+
 export const AUTOMATION_POLICY = Object.freeze({
   maximumSegmentCount: 500,
   defaultSegmentIntervalSeconds: 5,
   defaultSegmentMaximum: 15,
-  defaultTopK: 50,
+  defaultTopK: GEMMA_AUDIO_DEFAULT_SETTINGS.topK,
   adapterTopKLimit: 100,
   candidateBudget: 5_000,
 });

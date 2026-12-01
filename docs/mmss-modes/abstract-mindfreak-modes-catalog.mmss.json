@@ -58,12 +58,6 @@
       { "id": "crystals", "label": "AM-Crystal Library", "route": "/?page=crystals" },
       { "id": "semanticplane", "label": "Semantic Plane", "route": "/?page=semanticplane" },
       { "id": "mmss", "label": "IRE", "route": "/?page=mmss" },
-      { "id": "metis", "label": "Metis Lab", "route": "/?page=metis" },
-      { "id": "metisresearch", "label": "Metis Research", "route": "/?page=metisresearch" },
-      { "id": "gwcollapser", "label": "GW-Collapser", "route": "/?page=gwcollapser" },
-      { "id": "crystalpool", "label": "GW Crystal Pool", "route": "/?page=crystalpool" },
-      { "id": "torusatlas", "label": "Torus Atlas", "route": "/?page=torusatlas" },
-      { "id": "map", "label": "Map · Crystal UMAP", "route": "/?page=map" },
       { "id": "metacrystalv3lab", "label": "Meta-Crystal V3 Lab", "route": "/meta-crystal-v3-lab" }
     ],
     "model_registry": {

@@ -1,7 +1,7 @@
 "use client";
 
 import { Sidebar, type PageId } from "./Sidebar";
-import { useState, useEffect, useLayoutEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronRight } from "@/components/icons";
 import { PageRenderer } from "./PageRenderer";
@@ -70,7 +70,8 @@ function AppShellContent({ initialRenderingPreferences, savedRenderingPreference
   const pathname = usePathname();
   const router = useRouter();
   const [activePage, setActivePage] = useState<PageId>("dashboard");
-  const [activeRuns, setActiveRuns] = useState(0);
+  const [inspectorReturnPage, setInspectorReturnPage] = useState<PageId>("dashboard");
+  const inspectorReturnHref = useRef("/");
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   useLayoutEffect(() => {
@@ -112,26 +113,18 @@ function AppShellContent({ initialRenderingPreferences, savedRenderingPreference
     return () => window.clearTimeout(timer);
   }, [pathname]);
 
-  useEffect(() => {
-    const update = () => {
-      fetch("/api/tasks")
-        .then((r) => r.json())
-        .then((d) => {
-          if (d?.ok) setActiveRuns(d.running ?? 0);
-        })
-        .catch(() => {});
-    };
-    update();
-    const handleRefresh = () => update();
-    window.addEventListener("tasks:refresh", handleRefresh as EventListener);
-    return () =>
-      window.removeEventListener(
-        "tasks:refresh",
-        handleRefresh as EventListener,
-      );
-  }, []);
-
   const handleNavigate = (page: PageId) => {
+    if (page === "runinspector") {
+      const currentUrl = new URL(window.location.href);
+      const queryPage = currentUrl.searchParams.get("page") as PageId | null;
+      const currentPage = pathname !== "/" ? pathnameToPage(pathname) : queryPage ?? activePage;
+      const safeReturnPage = currentPage === "runinspector" ? "dashboard" : currentPage;
+      inspectorReturnHref.current = `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`;
+      setInspectorReturnPage(safeReturnPage);
+      setActivePage("runinspector");
+      router.push("/?page=runinspector");
+      return;
+    }
     setActivePage(page);
 
     if (page === "ragparametersv3") {
@@ -179,6 +172,7 @@ function AppShellContent({ initialRenderingPreferences, savedRenderingPreference
       return;
     }
 
+
     if (page === "metacrystalv3lab") {
       router.push("/meta-crystal-v3-lab");
       return;
@@ -209,7 +203,7 @@ function AppShellContent({ initialRenderingPreferences, savedRenderingPreference
   return (
     <div className="min-h-screen flex">
       {sidebarOpen ? (
-        <Sidebar active={pathnameToPage(pathname) === "dashboard" ? activePage : pathnameToPage(pathname)} onNavigate={handleNavigate} activeRuns={activeRuns} onClose={() => setSidebarOpen(false)} />
+        <Sidebar active={pathnameToPage(pathname) === "dashboard" ? activePage : pathnameToPage(pathname)} onNavigate={handleNavigate} onClose={() => setSidebarOpen(false)} />
       ) : (
         <button type="button" onClick={() => setSidebarOpen(true)} className="fixed left-3 top-3 z-50 flex h-9 items-center gap-1 rounded-md border border-border bg-background/90 px-2 text-xs text-muted-foreground shadow-lg backdrop-blur hover:bg-accent" title="Показать боковую панель">
           <ChevronRight className="h-4 w-4" /><span className="hidden sm:inline">Меню</span>
@@ -217,11 +211,19 @@ function AppShellContent({ initialRenderingPreferences, savedRenderingPreference
       )}
       <main className={`flex-1 min-w-0 flex flex-col app-shell-main ${sidebarOpen ? "" : "sidebar-collapsed"}`}>
         <AutomationStatusSummary />
-        <PageRenderer
-          activePage={pathnameToPage(pathname) === "dashboard" ? activePage : pathnameToPage(pathname)}
-          setActivePage={setActivePage}
-        />
+      <PageRenderer
+        activePage={activePage === "runinspector" ? inspectorReturnPage : pathnameToPage(pathname) === "dashboard" ? activePage : pathnameToPage(pathname)}
+        setActivePage={handleNavigate}
+      />
       </main>
+      {activePage === "runinspector" ? (
+        <div className="fixed inset-0 z-[100] bg-background">
+          <PageRenderer activePage="runinspector" setActivePage={handleNavigate} onBackFromRunInspector={() => {
+            setActivePage(inspectorReturnPage);
+            router.push(inspectorReturnHref.current || "/");
+          }} />
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -1,12 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { NodeRequestError } from "./node-retry";
-import { executeSegmentTextNodes } from "./segment-text-execution";
+import { executeSegmentTextNodes, SEGMENT_TEXT_PROVIDER_TIMEOUT_MS } from "./segment-text-execution";
 import { beginNodeRetryCycle } from "./reverse-query-checkpoint";
 
 const nodes = [1, 2, 3].map((number) => ({ id: `node-${number}`, startSeconds: number * 10, endSeconds: number * 10 + 5, snapshot: { number } }));
 
 describe("executeSegmentTextNodes", () => {
+  it("allows one text provider request to use the full persisted 180-second node budget", () => {
+    expect(SEGMENT_TEXT_PROVIDER_TIMEOUT_MS).toBe(180_000);
+  });
+
   it("persists each successful node and resumes it without another request", async () => {
     const checkpoints: Array<Record<string, unknown>> = [];
     const request = vi.fn(async (node: (typeof nodes)[number]) => {
@@ -75,7 +79,7 @@ describe("executeSegmentTextNodes", () => {
 
   it("runs one explicit finite retry cycle while keeping total attempts cumulative", async () => {
     const payload = { snapshot: nodes[0].snapshot };
-    const newFingerprint = createHash("sha256").update(JSON.stringify({ actionId: "text_features.reverse_query", payload, promptRouteVersion: "new" })).digest("hex");
+    const newFingerprint = createHash("sha256").update(JSON.stringify({ actionId: "text_features.reverse_query", chunkId: "whole", payload, promptRouteVersion: "new" })).digest("hex");
     const failed = beginNodeRetryCycle({
       nodeKey: "text_features.reverse_query:node-1", segmentId: "node-1", inputFingerprint: "old", status: "failed", attemptsUsed: 4,
       requestDiagnostics: { promptRouteVersion: "old" },
@@ -91,5 +95,75 @@ describe("executeSegmentTextNodes", () => {
     expect(request).toHaveBeenCalledTimes(1);
     expect(progress[0]).toMatchObject({ attempt: 1, totalAttempts: 5, retryLimit: 4, retryCycle: 2 });
     expect(checkpoints.at(-1)).toMatchObject({ status: "succeeded", attemptsUsed: 5, cycleAttemptsUsed: 1, currentRetryCycle: 2, retryReason: "Parser corrected; retry this node only." });
+  });
+
+  it("saves bounded chunks independently and never repeats an ambiguous model request", async () => {
+    const checkpoints: Array<Record<string, unknown>> = [];
+    const requests = vi.fn(async (_node: (typeof nodes)[number], payload: unknown) => {
+      if ((payload as { chunkId: string }).chunkId === "chunk-1") return { text: "first piece" };
+      throw new NodeRequestError("provider returned an invalid response", 422, undefined, "invalid", { provider: "freellmapi", requestHash: "safe-hash" });
+    });
+    const common = {
+      actionId: "text_features.reverse_query", segments: nodes.slice(0, 1), sampleLimit: 1, priorCheckpoints: [] as Record<string, unknown>[],
+      inputArtifactId: "snapshot", promptRouteVersion: "compact-v2", payloadFor: () => ({}),
+      payloadChunksFor: () => [{ id: "chunk-1", payload: { chunkId: "chunk-1" } }, { id: "chunk-2", payload: { chunkId: "chunk-2" } }],
+      retryMode: "at_most_once" as const, request: requests,
+      signal: new AbortController().signal, persist: async (checkpoint: Record<string, unknown>) => { checkpoints.push(checkpoint); }, progress: async () => {},
+    };
+    await expect(executeSegmentTextNodes(common)).rejects.toMatchObject({ name: "NodeOutcomeUnknownError" });
+    expect(requests).toHaveBeenCalledTimes(2);
+    expect(checkpoints.find((item) => item.nodeKey === "text_features.reverse_query:node-1:chunk-1" && item.status === "succeeded")).toMatchObject({ result: { text: "first piece" } });
+    expect(checkpoints.at(-1)).toMatchObject({ nodeKey: "text_features.reverse_query:node-1:chunk-2", status: "outcome_unknown", requestDiagnostics: { chunkId: "chunk-2", chunkIndex: 2, chunkCount: 2, segmentStartSeconds: 10, segmentEndSeconds: 15 }, lastErrorDetails: { provider: "freellmapi", requestHash: "safe-hash" } });
+    const replay = vi.fn(async () => ({ text: "must not run" }));
+    await expect(executeSegmentTextNodes({ ...common, priorCheckpoints: checkpoints, request: replay })).rejects.toMatchObject({ name: "NodeOutcomeUnknownError" });
+    expect(replay).not.toHaveBeenCalled();
+  });
+
+  it("retries one completed transient HTTP failure, but does not replay a timed-out request on Continue", async () => {
+    const checkpoints: Array<Record<string, unknown>> = [];
+    let callCount = 0;
+    const base = {
+      actionId: "text_features.reverse_query", segments: nodes.slice(0, 1), sampleLimit: 1,
+      priorCheckpoints: [] as Record<string, unknown>[], inputArtifactId: "snapshot", promptRouteVersion: "retry-v1",
+      payloadFor: (node: (typeof nodes)[number]) => ({ snapshot: node.snapshot }), retryMode: "transient_http_once" as const,
+      signal: new AbortController().signal,
+      persist: async (checkpoint: Record<string, unknown>) => { checkpoints.push(checkpoint); }, progress: async () => {},
+    };
+    const result = await executeSegmentTextNodes({
+      ...base,
+      request: async () => {
+        callCount += 1;
+        if (callCount === 1) throw new NodeRequestError("gateway returned HTTP 502", 502, undefined, "http");
+        return { text: "usable after one transient HTTP response" };
+      },
+    });
+    expect(callCount).toBe(2);
+    expect(result.results[0]?.result).toEqual({ text: "usable after one transient HTTP response" });
+    expect(checkpoints.filter((item) => item.status === "retrying")).toHaveLength(3);
+    expect(checkpoints.at(-1)).toMatchObject({ status: "succeeded", attemptsUsed: 2 });
+
+    const unknownCheckpoint = {
+      ...checkpoints.at(-2), status: "outcome_unknown", attemptsUsed: 1, cycleAttemptsUsed: 1,
+      lastError: "Node request timed out before its late response could be accepted.",
+    } as Record<string, unknown>;
+    const replay = vi.fn(async () => ({ text: "must not replay timeout" }));
+    await expect(executeSegmentTextNodes({ ...base, priorCheckpoints: [unknownCheckpoint], request: replay })).rejects.toMatchObject({ name: "NodeOutcomeUnknownError" });
+    expect(replay).not.toHaveBeenCalled();
+  });
+
+  it("continues only a saved HTTP 5xx outcome once without rerunning earlier successful segments", async () => {
+    const payload = { snapshot: nodes[0].snapshot };
+    const fingerprint = createHash("sha256").update(JSON.stringify({ actionId: "text_features.reverse_query", chunkId: "whole", payload, promptRouteVersion: "continue-v1" })).digest("hex");
+    const prior = { nodeKey: "text_features.reverse_query:node-1", segmentId: "node-1", inputFingerprint: fingerprint, status: "outcome_unknown", attemptsUsed: 1, cycleAttemptsUsed: 1, elapsedMs: 20, cycleElapsedMs: 20, lastError: "FreeLLMAPI chat completion returned HTTP 502", requestDiagnostics: {} };
+    const checkpoints: Array<Record<string, unknown>> = [];
+    const request = vi.fn(async () => ({ text: "continued after confirmed HTTP 502" }));
+    const result = await executeSegmentTextNodes({
+      actionId: "text_features.reverse_query", segments: nodes, sampleLimit: 1, priorCheckpoints: [prior], inputArtifactId: "snapshot", promptRouteVersion: "continue-v1",
+      payloadFor: (node) => ({ snapshot: node.snapshot }), retryMode: "transient_http_once", request,
+      signal: new AbortController().signal, persist: async (checkpoint) => { checkpoints.push(checkpoint); }, progress: async () => {},
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(result.results.filter((item) => item.status === "succeeded")).toHaveLength(1);
+    expect(checkpoints.at(-1)).toMatchObject({ status: "succeeded", attemptsUsed: 2 });
   });
 });

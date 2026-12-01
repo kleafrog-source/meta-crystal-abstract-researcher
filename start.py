@@ -27,7 +27,8 @@ def main() -> int:
 
     project_root = Path(__file__).resolve().parent
     node = shutil.which("node")
-    python = Path(sys.executable).resolve()
+    project_python = project_root / ".venv" / "Scripts" / "python.exe"
+    python = project_python.resolve() if project_python.is_file() else Path(sys.executable).resolve()
     next_cli = project_root / "node_modules" / "next" / "dist" / "bin" / "next"
 
     if not node:

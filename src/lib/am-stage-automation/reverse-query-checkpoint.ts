@@ -12,6 +12,18 @@ type Checkpoint = Record<string, unknown> & {
   retryCycles?: Array<Record<string, unknown>>;
 };
 
+export function isFailedReverseQueryCheckpointForSegment(value: unknown, segmentId: string) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const checkpoint = value as Record<string, unknown>;
+  if (checkpoint.status !== "failed" || checkpoint.segmentId !== segmentId || typeof checkpoint.nodeKey !== "string") return false;
+  const legacyNodeKey = `text_features.reverse_query:${segmentId}`;
+  if (checkpoint.nodeKey === legacyNodeKey) return true;
+  const diagnostics = checkpoint.requestDiagnostics;
+  if (!diagnostics || typeof diagnostics !== "object" || Array.isArray(diagnostics)) return false;
+  const chunkId = (diagnostics as Record<string, unknown>).chunkId;
+  return typeof chunkId === "string" && chunkId.startsWith("chunk-") && checkpoint.nodeKey === `${legacyNodeKey}:${chunkId}`;
+}
+
 export function acceptSavedReverseQueryResponse(checkpoint: Checkpoint, inputFingerprint: string, acceptedAt = new Date().toISOString()) {
   const details = checkpoint.lastErrorDetails;
   const rawResponse = typeof details?.rawResponse === "string" ? details.rawResponse : "";

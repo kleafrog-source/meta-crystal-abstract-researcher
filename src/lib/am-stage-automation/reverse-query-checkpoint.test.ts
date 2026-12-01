@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptSavedReverseQueryResponse, beginNodeRetryCycle } from "./reverse-query-checkpoint";
+import { acceptSavedReverseQueryResponse, beginNodeRetryCycle, isFailedReverseQueryCheckpointForSegment } from "./reverse-query-checkpoint";
 
 const failed = {
   schema: "automation_node_checkpoint_v1",
@@ -19,6 +19,19 @@ const failed = {
 };
 
 describe("saved Reverse Query checkpoint actions", () => {
+  it("recognizes a failed chunk checkpoint by segment id and verifies its chunk suffix", () => {
+    expect(isFailedReverseQueryCheckpointForSegment({
+      ...failed,
+      nodeKey: "text_features.reverse_query:segment-1:chunk-1",
+      requestDiagnostics: { chunkId: "chunk-1" },
+    }, "segment-1")).toBe(true);
+    expect(isFailedReverseQueryCheckpointForSegment({
+      ...failed,
+      nodeKey: "text_features.reverse_query:segment-1:chunk-1",
+      requestDiagnostics: { chunkId: "chunk-2" },
+    }, "segment-1")).toBe(false);
+    expect(isFailedReverseQueryCheckpointForSegment(failed, "segment-2")).toBe(false);
+  });
   it("accepts the original response under the new normalizer without inventing fields or erasing failure history", () => {
     const accepted = acceptSavedReverseQueryResponse(failed, "new-fingerprint", "2026-11-09T00:00:00.000Z");
     expect(accepted).toMatchObject({
@@ -49,7 +62,7 @@ describe("saved Reverse Query checkpoint actions", () => {
       cycleElapsedMs: 0,
       currentRetryCycle: 2,
       retryReason: "Prompt parser fixed; retry the failed node only.",
-      retryCycles: [{ cycleNumber: 2, retryLimit: 4, promptRouteVersion: "reverse-query-v3", normalizerVersion: "reverse-query-normalizer-v1", inputFingerprint: "new-fingerprint" }],
+      retryCycles: [{ cycleNumber: 2, retryLimit: 4, promptRouteVersion: "reverse-query-v4", normalizerVersion: "reverse-query-normalizer-v1", inputFingerprint: "new-fingerprint" }],
     });
   });
 

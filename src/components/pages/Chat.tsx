@@ -1,18 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -24,25 +15,15 @@ import {
   Send,
   Loader2,
   Brain,
-  Sparkles,
   Trash2,
   User,
   Bot,
   BookOpen,
   ChevronDown,
   ChevronRight,
-  Sliders,
 } from "@/components/icons";
 import { useToast } from "@/hooks/use-toast";
-import { apiPost, apiDelete, useFetch } from "@/hooks/use-fetch";
-import { ProfileConfigurator } from "@/components/profile/ProfileConfigurator";
-import { ProfileLibraryBar } from "@/components/profile/ProfileLibraryBar";
-import {
-  DEFAULT_PROFILE,
-  normalizeEditableProfile,
-  type EditableProfile,
-  withDefaultFlags,
-} from "@/lib/profile-presets";
+import { apiDelete, useFetch } from "@/hooks/use-fetch";
 
 interface ChatMessage {
   id: string;
@@ -63,83 +44,29 @@ interface ChatHistory {
   messages: ChatMessage[];
 }
 
-interface PipelineResult {
-  ok: boolean;
-  pipeline: {
-    id?: string;
-    name: string;
-    description: string;
-    steps: Array<{ name: string; action: string; params: Record<string, unknown> }>;
-  };
-  raw: string;
-  ragResults: Array<{ kind: string; name: string; score: number }>;
-  provider: string;
-  model: string;
-  savedToDb?: boolean;
-}
-
-interface EngineInfo {
-  ok: boolean;
-  engineOk: boolean;
-  version: string;
-  flags: string[];
-  patterns?: string[];
-}
-
-interface ProfilesList {
-  ok: boolean;
-  items: Array<{
-    id: string;
-    name: string;
-    params: EditableProfile["params"];
-    flags: Record<string, boolean>;
-    metrics?: EditableProfile["metrics"] | null;
-    customPatterns?: unknown[] | null;
-    disabledPatterns?: string[] | null;
-  }>;
-}
-
 const SUGGESTED_PROMPTS = [
   "Дай интерпретацию последнего сгенерированного кристалла",
-  "Собери исполнимый pipeline для поиска алмазов с высоким V и низкой энтропией",
   "Объясни, что означает метрика D_f",
   "Какие домены лучше комбинировать для квантовых кристаллов?",
   "Что такое изоморфизм в контексте Meta Crystal?",
 ];
 
 export function Chat() {
-  const PROFILE_MODE = "chat_pipeline";
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sending, setSending] = useState(false);
   const [streamingId, setStreamingId] = useState<string | null>(null);
   const [lastRag, setLastRag] = useState<Array<{ kind: string; name: string; score: number }> | null>(null);
   const [showRag, setShowRag] = useState(false);
-  const [genPipeline, setGenPipeline] = useState(false);
-  const [pipelineResult, setPipelineResult] = useState<PipelineResult["pipeline"] | null>(null);
-  const [profileName, setProfileName] = useState("default");
-  const [selectedProfileName, setSelectedProfileName] = useState("");
-  const [pipelineProfile, setPipelineProfile] = useState<EditableProfile>(DEFAULT_PROFILE);
-  const [showProfileDialog, setShowProfileDialog] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
   const { data: history, refresh: refreshHistory } = useFetch<ChatHistory>("/api/llm/messages?limit=50");
-  const { data: engineInfo } = useFetch<EngineInfo>("/api/engine");
-  const { data: profilesList, refresh: refreshProfiles } = useFetch<ProfilesList>(`/api/profiles?mode=${PROFILE_MODE}`);
 
   useEffect(() => {
     // Hydrate the editable chat transcript when its server history arrives.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (history?.messages) setMessages(history.messages);
   }, [history]);
-
-  useEffect(() => {
-    if (engineInfo?.flags?.length) {
-      // Merge newly loaded engine flags into the editable pipeline profile.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setPipelineProfile((prev) => withDefaultFlags(prev, engineInfo.flags));
-    }
-  }, [engineInfo]);
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -152,7 +79,6 @@ export function Chat() {
     const assistantId = `a-${Date.now()}`;
     setInput("");
     setSending(true);
-    setPipelineResult(null);
 
     setMessages((prev) => [
       ...prev,
@@ -251,108 +177,11 @@ export function Chat() {
     }
   };
 
-  const handleGeneratePipeline = async () => {
-    if (!input.trim() || sending) return;
-    const description = input.trim();
-    setInput("");
-    setGenPipeline(true);
-    setPipelineResult(null);
-    setSending(true);
-
-    try {
-      const r = await apiPost<PipelineResult>("/api/llm/generate_pipeline", {
-        description,
-        useRAG: true,
-        saveToDb: true,
-        profile: { ...pipelineProfile, name: profileName },
-      });
-      setPipelineResult(r.pipeline);
-      setLastRag(r.ragResults);
-      toast({
-        title: "Pipeline создан",
-        description: `"${r.pipeline.name}" · шагов: ${r.pipeline.steps.length}`,
-      });
-      refreshHistory();
-    } catch (error) {
-      toast({
-        title: "Ошибка генерации pipeline",
-        description: (error as Error).message,
-        variant: "destructive",
-      });
-    } finally {
-      setGenPipeline(false);
-      setSending(false);
-    }
-  };
-
-  const handleLoadProfile = (value: string) => {
-    const found = profilesList?.items.find((item) => item.name === value);
-    if (!found) return;
-    const nextProfile = normalizeEditableProfile({
-      ...DEFAULT_PROFILE,
-      name: found.name,
-      params: found.params,
-      flags: found.flags,
-      metrics: found.metrics ?? DEFAULT_PROFILE.metrics,
-      customPatterns: found.customPatterns ?? [],
-      disabledPatterns: found.disabledPatterns ?? [],
-    });
-    setPipelineProfile(engineInfo?.flags?.length ? withDefaultFlags(nextProfile, engineInfo.flags) : nextProfile);
-    setSelectedProfileName(found.name);
-    setProfileName(found.name);
-  };
-
-  const saveProfile = async (targetName: string) => {
-    const safeName = targetName.trim();
-    if (!safeName) {
-      toast({ title: "Укажите имя профиля", variant: "destructive" });
-      return;
-    }
-    try {
-      await apiPost("/api/profiles", {
-        ...pipelineProfile,
-        name: safeName,
-        mode: PROFILE_MODE,
-        customPatterns: pipelineProfile.custom_patterns,
-        disabledPatterns: pipelineProfile.disabled_patterns,
-      });
-      refreshProfiles();
-      setSelectedProfileName(safeName);
-      setProfileName(safeName);
-      toast({ title: "Профиль сохранен", description: safeName });
-    } catch (error) {
-      toast({
-        title: "Ошибка сохранения профиля",
-        description: (error as Error).message,
-        variant: "destructive",
-      });
-    }
-  };
-
-  const handleDeleteProfile = async () => {
-    if (!selectedProfileName) return;
-    try {
-      await apiDelete(`/api/profiles/${encodeURIComponent(selectedProfileName)}?mode=${PROFILE_MODE}`);
-      refreshProfiles();
-      setSelectedProfileName("");
-      setProfileName("default");
-      setPipelineProfile(DEFAULT_PROFILE);
-      toast({ title: "Профиль удален", description: selectedProfileName });
-    } catch (error) {
-      toast({
-        title: "Ошибка удаления профиля",
-        description: (error as Error).message,
-        variant: "destructive",
-      });
-    }
-  };
-
   const clearHistory = async () => {
     try {
       await apiDelete("/api/llm/messages");
       setMessages([]);
       setLastRag(null);
-      setPipelineResult(null);
       toast({ title: "История очищена" });
     } catch (error) {
       toast({
@@ -399,7 +228,7 @@ export function Chat() {
                   </div>
                 </div>
                 <h2 className="text-lg font-medium mb-2">Спросите что-нибудь о Meta Crystal</h2>
-                <p className="text-sm text-muted-foreground max-w-md mb-6">Чат использует RAG и умеет отдельно собирать исполнимые pipeline.</p>
+                <p className="text-sm text-muted-foreground max-w-md mb-6">Чат использует RAG для ответов по локальной базе знаний.</p>
                 <div className="grid grid-cols-1 gap-2 max-w-2xl">
                   {SUGGESTED_PROMPTS.map((prompt) => (
                     <button
@@ -418,28 +247,6 @@ export function Chat() {
               <MessageBubble key={message.id} message={message} streaming={message.id === streamingId} />
             ))}
 
-            {pipelineResult && (
-              <Card className="border-violet-500/30 bg-violet-500/5 p-4">
-                <div className="flex items-center gap-2 mb-2">
-                  <Sparkles className="h-4 w-4 text-violet-300" />
-                  <span className="text-sm font-medium">Сгенерированный pipeline</span>
-                </div>
-                <div className="space-y-2">
-                  <div><span className="text-xs text-muted-foreground">Имя: </span><span className="text-sm font-medium">{pipelineResult.name}</span></div>
-                  <div><span className="text-xs text-muted-foreground">Описание: </span><span className="text-sm">{pipelineResult.description}</span></div>
-                  <div className="space-y-1">
-                    {pipelineResult.steps.map((step, index) => (
-                      <div key={index} className="flex items-center gap-2 px-2 py-1.5 rounded border border-border bg-card/40 text-xs">
-                        <Badge variant="outline" className="text-[10px] font-mono">{index + 1}</Badge>
-                        <span className="font-medium">{step.name}</span>
-                        <Badge variant="outline" className="text-[10px] text-cyan-300 border-cyan-500/30">{step.action}</Badge>
-                        <code className="text-[10px] text-muted-foreground ml-auto">{JSON.stringify(step.params)}</code>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </Card>
-            )}
           </div>
 
           <div className="border-t border-border p-4 bg-card/30 backdrop-blur-sm">
@@ -474,70 +281,18 @@ export function Chat() {
                     send();
                   }
                 }}
-                placeholder="Спросите о кристалле, метрике, pipeline... Enter — отправить, Shift+Enter — новая строка"
+                placeholder="Спросите о кристалле или метрике... Enter — отправить, Shift+Enter — новая строка"
                 className="min-h-[44px] max-h-32 resize-none font-mono text-sm"
                 rows={1}
               />
-              <Button
-                onClick={() => setShowProfileDialog(true)}
-                variant="outline"
-                size="sm"
-                className="h-10"
-                title="Профиль ограничений для pipeline"
-              >
-                <Sliders className="h-4 w-4" />
-              </Button>
-              <Button
-                onClick={handleGeneratePipeline}
-                disabled={sending || !input.trim()}
-                variant="outline"
-                size="sm"
-                className="h-10"
-                title="Собрать pipeline"
-              >
-                {genPipeline ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-              </Button>
               <Button onClick={send} disabled={sending || !input.trim()} size="sm" className="h-10">
-                {sending && !genPipeline ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
               </Button>
             </div>
           </div>
         </div>
       </div>
 
-      <Dialog open={showProfileDialog} onOpenChange={setShowProfileDialog}>
-        <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Ограничения для LLM pipeline builder</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <ProfileLibraryBar
-              title="Профили LLM pipeline builder"
-              profiles={profilesList?.items ?? []}
-              selectedProfile={selectedProfileName}
-              editableName={profileName}
-              onEditableNameChange={setProfileName}
-              onSelectProfile={handleLoadProfile}
-              onSave={() => saveProfile(profileName)}
-              onSaveAs={() => saveProfile(profileName.trim() || `${selectedProfileName || "chat"}-copy`)}
-              onDelete={handleDeleteProfile}
-            />
-            <div className="flex flex-wrap gap-2 text-[11px]">
-              <Badge variant="outline">{Object.values(pipelineProfile.flags).filter(Boolean).length} flags</Badge>
-              <Badge variant="outline">{pipelineProfile.metrics.influencing.length} влияющих метрик</Badge>
-              <Badge variant="outline">{pipelineProfile.metrics.observational.length} оценочных метрик</Badge>
-              <Badge variant="outline">{pipelineProfile.disabled_patterns.length} исключённых паттернов</Badge>
-            </div>
-            <ProfileConfigurator
-              profile={{ ...pipelineProfile, name: profileName }}
-              onChange={setPipelineProfile}
-              engineFlags={engineInfo?.flags}
-              enginePatterns={engineInfo?.patterns}
-              compact
-            />
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

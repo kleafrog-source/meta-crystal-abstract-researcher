@@ -126,18 +126,21 @@ const MODEL_SLOT_HELP: Record<ModelSlotId, string> = {
   helm: "Audio gate classification; disabled until the runtime is available.",
   voice: "Voice presentation and has-vocals analysis.",
   indic: "Indic language identification.",
+  atomicEmbedding: "Atomic Chat embedding endpoint; explicit role only, no automatic reindexing.",
+  atomicDecision: "Laya typed-decision API at /v1/systemone; separate from text generation.",
+  atomicAgent: "Atomic Chat text and agent calls through OpenAI-compatible chat completions.",
   classicDsp: "Classic DSP and MIR feature extraction, such as librosa.",
 };
 
 const CAPABILITY_HELP: Record<string, string> = {
   "text.qwen.resolved": "Qwen text retrieval with resolved values.",
-  "text.gemma.awtd": "Gemma text retrieval for Axis, Weight, Threshold, and Depth roles.",
-  "text.gemma.resolved": "Gemma text retrieval with a separate value pass.",
+  "text.gemma.awtd": "Gemma text query retrieves parameters and selects candidate values with explicit status and reason.",
+  "text.gemma.resolved": "Reselects values for the explicit Gemma AWTD parameter bank using the current Brief and available value candidates.",
   "audio.clap.resolved": "CLAP audio retrieval and values.",
-  "audio.gemma.awtd": "Gemma audio retrieval for parameter roles.",
-  "audio.gemma.resolved": "Gemma audio retrieval with a separate value pass.",
+  "audio.gemma.awtd": "Gemma audio query retrieves parameters and selects candidate values with explicit status and reason.",
+  "audio.gemma.resolved": "Selects values for the explicit Gemma audio AWTD parameter bank using the current Brief and matching-window CLAP values.",
   "spec.siglip.resolved": "SigLIP spectrogram retrieval.",
-  "spec.gemma.*": "Search the current spectrogram frame with Gemma against the existing text parameter index. Explicit action only; no idle model load.",
+  "spec.gemma.*": "Search the current SigLIP spectrogram frame with Gemma against the existing Gemma text-parameter index. Explicit action only; the model is unloaded after the query.",
   "side-meta.helm": "Optional audio gates; unavailable by default.",
   "side-meta.voice": "Voice presentation classification.",
   "side-meta.indic": "Indic language identification.",
@@ -408,6 +411,18 @@ export function Settings() {
   const setTextModel = (chatModel: string) => setLlm((current) => current ? current.provider === "freellmapi" ? { ...current, freeLLMApiModel: chatModel } : { ...current, chatModel } : current);
   const capabilityRegistry = llm?.capabilityRegistry ?? DEFAULT_CAPABILITY_REGISTRY;
   const updateCapabilityRegistry = (registry: CapabilityRegistry) => setLlm((current) => current ? { ...current, capabilityRegistry: registry } : current);
+  const updateModelSlot = (id: ModelSlotId, patch: Partial<CapabilityRegistry["modelSlots"][ModelSlotId]>) => setLlm((current) => {
+    if (!current) return current;
+    const previous = current.capabilityRegistry.modelSlots[id];
+    const nextModelId = patch.modelId;
+    return {
+      ...current,
+      ...(id === "atomicEmbedding" && nextModelId !== undefined ? { atomicEmbeddingModel: nextModelId } : {}),
+      ...(id === "atomicDecision" && nextModelId !== undefined ? { atomicDecisionModel: nextModelId } : {}),
+      ...(id === "atomicAgent" && nextModelId !== undefined ? { atomicAgentModel: nextModelId, ...(current.provider === "atomic-chat" ? { chatModel: nextModelId } : {}) } : {}),
+      capabilityRegistry: { ...current.capabilityRegistry, modelSlots: { ...current.capabilityRegistry.modelSlots, [id]: { ...previous, ...patch } } },
+    };
+  });
 
   if (!llm) {
     return (
@@ -449,10 +464,10 @@ export function Settings() {
               {MODEL_SLOT_IDS.map((id) => {
                 const slot = capabilityRegistry.modelSlots[id];
                 return <div key={id} className="grid min-w-0 grid-cols-1 items-center gap-2 rounded border border-border p-2 sm:grid-cols-[minmax(0,1fr)_7rem_4.5rem_8rem_auto]">
-                  <Input aria-label={`${id} model`} title={t("Model ID or local model path")} placeholder={t("Model ID")} value={slot.modelId} onChange={(event) => updateCapabilityRegistry({ ...capabilityRegistry, modelSlots: { ...capabilityRegistry.modelSlots, [id]: { ...slot, modelId: event.target.value } } })} />
+                  <Input aria-label={`${id} model`} title={t("Model ID or local model path")} placeholder={t("Model ID")} value={slot.modelId} onChange={(event) => updateModelSlot(id, { modelId: event.target.value })} />
                   <Input aria-label={`${id} short name`} title={t("Visible lowercase model alias")} placeholder={t("Short name")} maxLength={32} pattern="[a-z0-9_-]+" value={slot.shortName} onChange={(event) => updateCapabilityRegistry({ ...capabilityRegistry, modelSlots: { ...capabilityRegistry.modelSlots, [id]: { ...slot, shortName: event.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, "") } } })} />
                   <Input aria-label={`${id} glyph`} title={t("1–3 character UI mark; blank auto-generates on Save")} placeholder={t("Glyph")} maxLength={3} value={slot.glyph} onChange={(event) => updateCapabilityRegistry({ ...capabilityRegistry, modelSlots: { ...capabilityRegistry.modelSlots, [id]: { ...slot, glyph: event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3) } } })} />
-                  <select aria-label={`${id} provider`} title="Provider" className="h-9 rounded border border-input bg-background px-2 text-sm" value={slot.provider} onChange={(event) => updateCapabilityRegistry({ ...capabilityRegistry, modelSlots: { ...capabilityRegistry.modelSlots, [id]: { ...slot, provider: event.target.value as typeof slot.provider } } })}><option value="ollama">Ollama</option><option value="local">Local</option><option value="none">None</option></select>
+                  <select aria-label={`${id} provider`} title="Provider" className="h-9 rounded border border-input bg-background px-2 text-sm" value={slot.provider} onChange={(event) => updateModelSlot(id, { provider: event.target.value as typeof slot.provider })}><option value="ollama">Ollama</option><option value="local">Local</option><option value="atomic-chat">Atomic Chat</option><option value="none">None</option></select>
                   <div className="flex items-center gap-2"><span className="truncate text-xs text-muted-foreground" title={t(MODEL_SLOT_HELP[id])}>{id}</span><input aria-label={`Enable ${id}`} title={`Enable ${id}`} type="checkbox" checked={slot.enabled} onChange={(event) => updateCapabilityRegistry({ ...capabilityRegistry, modelSlots: { ...capabilityRegistry.modelSlots, [id]: { ...slot, enabled: event.target.checked } } })} /></div>
                 </div>;
               })}
@@ -608,7 +623,7 @@ export function Settings() {
             <div className="space-y-2">
               <HintLabel
                 label="Chat-модель"
-                hint="Основная модель для LLM-чата, интерпретации кристаллов и генерации pipeline."
+                hint="Основная модель для LLM-чата и интерпретации кристаллов."
               />
               <div className="flex gap-2">
                 <Input

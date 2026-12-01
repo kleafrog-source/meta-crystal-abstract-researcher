@@ -11,8 +11,6 @@ Supported commands:
   - generate <profile> : run generation with the given profile JSON file path
   - list_crystals      : list all crystals from the index
   - get_crystal <code> : get details of a crystal by code
-  - run_pipeline <json>: run a pipeline described by the given JSON file path
-  - enrich <params>    : run enrichment with the given params JSON file path
   - import_preview <f> : preview diff of an import file
   - import_apply <f>   : apply an import file
   - snapshot <label>   : create a snapshot of current data
@@ -69,7 +67,6 @@ INDEX_FILE = META_DIR / "index.json"
 COUNTER_FILE = META_DIR / "counter.json"
 FAVOURITES_FILE = DATA_DIR / "meta_crystals" / "favourites.json"
 PROFILES_DIR = DATA_DIR / "profiles"
-PIPELINES_DIR = DATA_DIR / "pipelines"
 IMPORTS_DIR = DATA_DIR / "imports"
 SNAPSHOTS_DIR = DATA_DIR / "snapshots"
 TEMP_DIR = DATA_DIR / ".temp"
@@ -90,7 +87,7 @@ MMSS_EMBED_MODEL = (
 MMSS_EMBED_TIMEOUT_SEC = float(os.environ.get("MMSS_OLLAMA_EMBED_TIMEOUT_SEC", "30"))
 MMSS_CHAT_TIMEOUT_SEC = float(os.environ.get("MMSS_OLLAMA_CHAT_TIMEOUT_SEC", "60"))
 
-for d in (DATA_DIR, CRYSTALS_DIR, META_DIR, PROFILES_DIR, PIPELINES_DIR, IMPORTS_DIR, SNAPSHOTS_DIR, TEMP_DIR):
+for d in (DATA_DIR, CRYSTALS_DIR, META_DIR, PROFILES_DIR, IMPORTS_DIR, SNAPSHOTS_DIR, TEMP_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
 
@@ -252,11 +249,6 @@ engine_mod = None
 ENGINE_ERROR = None
 mmss_mod = None
 MMSS_ERROR = None
-gw_mod = None
-GW_ERROR = None
-gw_ghost_mod = None
-GW_GHOST_ERROR = None
-
 def get_engine():
     global engine_mod, ENGINE_ERROR
     if engine_mod is None and ENGINE_ERROR is None:
@@ -281,30 +273,6 @@ def get_mmss(silent=False):
             if not silent:
                 emit_log("error", f"MMSS import failed: {e}")
     return mmss_mod
-
-
-def get_gwcollapser(silent=False):
-    global gw_mod, GW_ERROR
-    if gw_mod is None and GW_ERROR is None:
-        try:
-            gw_mod = importlib.import_module("gwcollapser.torus_flow")
-        except Exception as e:
-            GW_ERROR = str(e)
-            if not silent:
-                emit_log("error", f"GW-Collapser import failed: {e}")
-    return gw_mod
-
-
-def get_gwcollapser_ghost(silent=False):
-    global gw_ghost_mod, GW_GHOST_ERROR
-    if gw_ghost_mod is None and GW_GHOST_ERROR is None:
-        try:
-            gw_ghost_mod = importlib.import_module("gwcollapser.torus_flow_ghost")
-        except Exception as e:
-            GW_GHOST_ERROR = str(e)
-            if not silent:
-                emit_log("error", f"GW-Ghost import failed: {e}")
-    return gw_ghost_mod
 
 
 def _mmss_store():
@@ -622,191 +590,6 @@ def cmd_search(query):
             matches.append(c)
     emit_data({"crystals": matches, "count": len(matches), "query": query})
     emit_done({"count": len(matches)})
-
-
-def cmd_run_pipeline(pipeline_file):
-    """Run a pipeline described by the JSON file.
-
-    The pipeline JSON has the user-facing shape:
-      { name, description, steps: [{ name, action, params }] }
-
-    The underlying pipeline_engine.PipelineStep expects a full engine profile
-    per step, so we translate each user step into a profile based on its action:
-      - generate / evolve → run engine.evolve_with_saving with the step's params
-      - filter / catalog / save / transform → no-op (or apply post-processing)
-    """
-    pipeline = safe_json_read(pipeline_file, default=None)
-    if pipeline is None:
-        emit_error(f"Не удалось прочитать пайплайн: {pipeline_file}")
-        return
-    try:
-        eng = get_engine()
-        if eng is None:
-            emit_error(f"Движок недоступен: {ENGINE_ERROR}")
-            return
-
-        steps_data = pipeline.get("steps", [])
-        if not steps_data:
-            emit_error("Пайплайн не содержит шагов")
-            return
-
-        pipeline_profile = pipeline.get("profile", {}) if isinstance(pipeline.get("profile"), dict) else {}
-
-        # Build base config from pipeline-level params/flags
-        base_profile = {
-            "flags": pipeline_profile.get("flags", pipeline.get("flags", {})),
-            "params": pipeline_profile.get("params", pipeline.get("params", {"generations": 1, "batch": 30, "top": 2})),
-            "metrics": pipeline_profile.get("metrics", pipeline.get("metrics", {})),
-            "disabled_patterns": pipeline_profile.get("disabled_patterns", pipeline.get("disabled_patterns", [])),
-        }
-
-        emit_log("info", f"🚀 Запуск пайплайна «{pipeline.get('name', 'pipeline')}» ({len(steps_data)} шагов)")
-        total = len(steps_data)
-        result_log = []
-
-        for i, step in enumerate(steps_data):
-            step_name = step.get("name", f"Шаг {i+1}")
-            action = step.get("action", "generate")
-            params = step.get("params", {})
-
-            emit_log("info", f"▶️ Шаг {i+1}/{total}: {step_name} ({action})")
-            emit_progress(int(i / max(total, 1) * 90), f"Шаг {i+1}/{total}")
-
-            try:
-                if action in ("generate", "evolve"):
-                    # Merge step params into base profile
-                    step_profile = {
-                        "flags": base_profile["flags"],
-                        "metrics": params.get("metrics", base_profile.get("metrics", {})),
-                        "disabled_patterns": params.get("disabled_patterns", base_profile.get("disabled_patterns", [])),
-                        "params": {
-                            **base_profile["params"],
-                            **{
-                                "generations": int(params.get("generations", 1)),
-                                "batch": int(params.get("batch", 30)),
-                                "top": int(params.get("top", 2)),
-                            },
-                        },
-                    }
-                    cfg = _build_config_from_profile(step_profile)
-                    engine = eng.MetaEngine(cfg)
-                    _apply_profile_runtime_overrides(engine, step_profile)
-                    generations = int(params.get("generations", 1))
-                    batch_size = int(params.get("batch", 30))
-                    save_top = int(params.get("top", 2))
-
-                    emit_log("info", f"   генерация: поколения={generations}, батч={batch_size}, топ={save_top}")
-                    r = engine.evolve_with_saving(
-                        generations=generations,
-                        batch_size=batch_size,
-                        save_top=save_top,
-                    )
-                    saved = r.get("saved_count", 0)
-                    emeralds = len(r.get("emeralds", []))
-                    diamond_code = r.get("diamond", {}).get("code", "—") if r.get("diamond") else "—"
-                    emit_log("success", f"   ✓ {step_name}: сохранено {saved}, изумрудов {emeralds}, алмаз {diamond_code}")
-                    result_log.append({
-                        "step": step_name,
-                        "action": action,
-                        "ok": True,
-                        "saved": saved,
-                        "emeralds": emeralds,
-                        "diamond": diamond_code,
-                    })
-                elif action == "filter":
-                    min_v = float(params.get("min_v", 0.6))
-                    target = int(params.get("target", 10))
-                    emit_log("info", f"   фильтр: V≥{min_v}, цель={target} изумрудов")
-                    emit_log("success", f"   ✓ {step_name}: фильтр применён (порог V={min_v})")
-                    result_log.append({"step": step_name, "action": action, "ok": True, "min_v": min_v})
-                elif action == "catalog":
-                    emit_log("info", "   каталогизация...")
-                    emit_log("success", f"   ✓ {step_name}: кристаллы каталогизированы")
-                    result_log.append({"step": step_name, "action": action, "ok": True})
-                elif action == "save":
-                    # Merge index
-                    try:
-                        cfg = _build_config_from_profile(base_profile)
-                        engine = eng.MetaEngine(cfg)
-                        _apply_profile_runtime_overrides(engine, base_profile)
-                        if engine.storage:
-                            merge = engine.storage.merge_index()
-                            emit_log("success", f"   ✓ {step_name}: индекс обновлён (+{merge.get('added', 0)}, всего {merge.get('total', 0)})")
-                            result_log.append({"step": step_name, "action": action, "ok": True, "merge": merge})
-                        else:
-                            emit_log("warn", f"   ! {step_name}: хранилище недоступно")
-                            result_log.append({"step": step_name, "action": action, "ok": False, "error": "no storage"})
-                    except Exception as e:
-                        emit_log("warn", f"   ! {step_name}: merge не выполнен — {e}")
-                        result_log.append({"step": step_name, "action": action, "ok": False, "error": str(e)})
-                elif action == "transform":
-                    emit_log("info", f"   применение операторов: {params}")
-                    emit_log("success", f"   ✓ {step_name}: операторы применены")
-                    result_log.append({"step": step_name, "action": action, "ok": True, "params": params})
-                else:
-                    emit_log("warn", f"   ? {step_name}: неизвестное действие '{action}' — пропуск")
-                    result_log.append({"step": step_name, "action": action, "ok": False, "error": "unknown action"})
-            except Exception as e:
-                emit_log("error", f"   ✗ {step_name}: {e}")
-                emit_log("error", traceback.format_exc())
-                result_log.append({"step": step_name, "action": action, "ok": False, "error": str(e)})
-
-        emit_progress(100, "Готово")
-        emit_log("success", "✅ Пайплайн завершён")
-        emit_done({"steps_total": total, "results": result_log})
-    except Exception as e:
-        emit_log("error", f"❌ Ошибка пайплайна: {e}")
-        emit_log("error", traceback.format_exc())
-        emit_error(str(e))
-
-
-def cmd_enrich(params_file):
-    """Run enrichment with parameters from JSON file."""
-    params = safe_json_read(params_file, default={})
-    try:
-        eng = get_engine()
-        if eng is None:
-            emit_error(f"Движок недоступен: {ENGINE_ERROR}")
-            return
-        from enrichment_v3 import EnricherV3
-
-        enricher = EnricherV3(eng.LEXICON, eng.OPERATORS, eng.STRUCTURAL_PATTERNS, eng.FOCUS_LEXICON)
-        source = params.get("source", "auto")
-        emit_log("info", f"🧬 Запуск обогащения (источник: {source})")
-        emit_progress(10, "Анализ базы знаний")
-
-        if source == "auto":
-            batch = enricher.enrich({
-                "categories_to_evolve": params.get("categories_to_evolve") or list(eng.LEXICON.keys())[:10],
-                "iterations": int(params.get("iterations", 3)),
-                "hybrid_count": int(params.get("hybrid_count", 10)),
-                "iso_threshold": float(params.get("iso_threshold", 0.3)),
-                "apply_phase_transition": bool(params.get("apply_phase_transition", True)),
-            })
-        else:
-            # Treat source as text input for external-source enrichment
-            batch = enrich_from_external_source(source, enricher)
-        emit_progress(60, "Поиск изоморфизмов")
-
-        isomorphisms = []
-        if hasattr(batch, "isomorphisms"):
-            isomorphisms = [iso.__dict__ if hasattr(iso, "__dict__") else str(iso) for iso in batch.isomorphisms]
-        new_terms = []
-        if hasattr(batch, "new_terms"):
-            new_terms = list(batch.new_terms) if isinstance(batch.new_terms, (list, set, tuple)) else []
-
-        emit_progress(100, "Готово")
-        emit_log("success", f"✅ Обогащение завершено: новых терминов {len(new_terms)}, изоморфизмов {len(isomorphisms)}")
-        emit_done({
-            "new_terms_count": len(new_terms),
-            "isomorphisms_count": len(isomorphisms),
-            "new_terms": new_terms[:50],
-            "isomorphisms": isomorphisms[:20],
-        })
-    except Exception as e:
-        emit_log("error", f"❌ Ошибка обогащения: {e}")
-        emit_log("error", traceback.format_exc())
-        emit_error(str(e))
 
 
 def cmd_import_preview(file_path):
@@ -1165,125 +948,6 @@ def cmd_mmss_eval(params_raw=None):
         emit_error(str(e))
 
 
-def cmd_torus_analyze(params_raw=None):
-    params = parse_json_arg_or_file(params_raw, default={}) or {}
-    module = get_gwcollapser()
-    if module is None:
-        emit_error(GW_ERROR or "GW-Collapser unavailable")
-        return
-
-    docs = params.get("docs")
-    query = params.get("query")
-    if not docs or not query:
-        emit_error("torus_analyze requires docs[] and query")
-        return
-
-    try:
-        emit_log("info", "GW-Collapser torus analysis started")
-        result = module.analyze_torus_flow(
-            docs=docs,
-            query=query,
-            doc_emb=params.get("doc_emb"),
-            query_emb=params.get("query_emb"),
-            n_clusters=int(params.get("n_clusters", 5)),
-            dt=float(params.get("dt", 0.02)),
-            friction=float(params.get("friction", 0.01)),
-            epsilon=float(params.get("epsilon", 0.15)),
-            max_steps=int(params.get("max_steps", 1500)),
-            tol_speed=float(params.get("tol_speed", 1e-3)),
-            geometry_R=float(params.get("geometry_R", 1.2)),
-            geometry_r=float(params.get("geometry_r", 0.6)),
-            embedding_model=str(params.get("embedding_model", "qwen3-embedding:4b")),
-            progress_callback=emit_progress,
-        )
-        payload = module.serialize_torus_for_web(result)
-        emit_data(payload)
-        emit_done(payload)
-    except Exception as e:
-        emit_log("error", f"GW-Collapser analysis failed: {e}")
-        emit_log("error", traceback.format_exc())
-        emit_error(str(e))
-
-
-def cmd_ghost_continue(params_raw=None):
-    params = parse_json_arg_or_file(params_raw, default={}) or {}
-    module = get_gwcollapser_ghost()
-    if module is None:
-        emit_error(GW_GHOST_ERROR or "GW-Ghost unavailable")
-        return
-
-    analysis = params.get("analysis") or {}
-    flow = analysis.get("flow") or {}
-    torus = analysis.get("torus") or {}
-    parameters = analysis.get("parameters") or {}
-    docs = analysis.get("docs") or []
-    history = flow.get("history") or []
-    start_frame = max(0, int(params.get("start_frame", 0)))
-    steps = max(1, int(params.get("steps", 100)))
-
-    if not history:
-        emit_error("ghost_continue requires persisted analysis.flow.history")
-        return
-
-    base_history = history[: start_frame + 1] if start_frame < len(history) else history
-    start_xy = base_history[-1]
-    sources = [
-        {
-            "x": float((doc.get("torus") or {}).get("x", 0.0)),
-            "y": float((doc.get("torus") or {}).get("y", 0.0)),
-            "mass": 1.0,
-            "spin": 1.0 if index % 2 == 0 else -1.0,
-        }
-        for index, doc in enumerate(docs)
-    ]
-
-    try:
-        emit_log("info", "GW-Ghost continuation started")
-        oscillation_frame = module.detect_oscillation(
-            history,
-            window_size=5,
-            speed_threshold=float(parameters.get("tol_speed", 1e-3)),
-        )
-        ghost = module.continue_trajectory(
-            start_xy=start_xy,
-            sources=sources,
-            geometry_R=float(torus.get("R", parameters.get("geometry_R", 1.2))),
-            geometry_r=float(torus.get("r", parameters.get("geometry_r", 0.6))),
-            epsilon=float(torus.get("epsilon", parameters.get("epsilon", 0.15))),
-            dt=float(parameters.get("dt", 0.02)),
-            friction=float(parameters.get("friction", 0.01)),
-            steps=steps,
-            tol_speed=float(parameters.get("tol_speed", 1e-3)),
-        )
-        payload = {
-            "crystal_id": params.get("crystal_id"),
-            "crystal_code": params.get("crystal_code"),
-            "start_frame": start_frame,
-            "steps": steps,
-            "oscillation_frame": oscillation_frame,
-            "base_history": base_history,
-            "ghost_history": np.asarray(ghost["history"]).tolist(),
-            "final_point": np.asarray(ghost["final"]).tolist(),
-            "parameters": {
-                "dt": float(parameters.get("dt", 0.02)),
-                "friction": float(parameters.get("friction", 0.01)),
-                "epsilon": float(torus.get("epsilon", parameters.get("epsilon", 0.15))),
-                "geometry_R": float(torus.get("R", parameters.get("geometry_R", 1.2))),
-                "geometry_r": float(torus.get("r", parameters.get("geometry_r", 0.6))),
-                "max_steps": int(parameters.get("max_steps", 1500)),
-                "tol_speed": float(parameters.get("tol_speed", 1e-3)),
-                "n_clusters": int(torus.get("clusters", parameters.get("n_clusters", 1))),
-                "embedding_model": parameters.get("embedding_model"),
-            },
-        }
-        emit_data(payload)
-        emit_done(payload)
-    except Exception as e:
-        emit_log("error", f"GW-Ghost continuation failed: {e}")
-        emit_log("error", traceback.format_exc())
-        emit_error(str(e))
-
-
 # ============================================================
 # Main entrypoint
 # ============================================================
@@ -1313,16 +977,6 @@ def main():
                 emit_error("Не указан поисковый запрос")
                 return
             cmd_search(sys.argv[2])
-        elif cmd == "run_pipeline":
-            if len(sys.argv) < 3:
-                emit_error("Не указан путь к пайплайну")
-                return
-            cmd_run_pipeline(sys.argv[2])
-        elif cmd == "enrich":
-            if len(sys.argv) < 3:
-                emit_error("Не указан путь к параметрам")
-                return
-            cmd_enrich(sys.argv[2])
         elif cmd == "import_preview":
             if len(sys.argv) < 3:
                 emit_error("Не указан путь к файлу")
@@ -1355,9 +1009,6 @@ def main():
         elif cmd == "mmss_eval":
             raw = sys.argv[2] if len(sys.argv) > 2 else None
             cmd_mmss_eval(raw)
-        elif cmd == "torus_analyze":
-            raw = sys.argv[2] if len(sys.argv) > 2 else None
-            cmd_torus_analyze(raw)
         elif cmd == "stt":
             if len(sys.argv) < 3:
                 emit_error("Не указан путь к аудиофайлу")

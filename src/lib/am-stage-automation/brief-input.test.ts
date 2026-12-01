@@ -18,6 +18,10 @@ describe("Automation Brief input resolution", () => {
     expect(resolveAutomationBrief({ externalBrief: "  direct input  ", hasBriefBinding: false })).toBe("direct input");
   });
 
+  it("uses an external Brief resolved as a raw string binding", () => {
+    expect(resolveAutomationBrief({ externalBrief: "direct input", boundBriefData: "  direct input  ", hasBriefBinding: true })).toBe("direct input");
+  });
+
   it("extracts supported query text when the bound artifact has no text field", () => {
     expect(resolveAutomationBrief({ boundBriefData: { reverse_query: { query_en: "derived query" } }, hasBriefBinding: true })).toBe("derived query");
   });

@@ -7,15 +7,40 @@ export type ScenarioDecision =
 
 function matchesInput(candidate: AutomationScenarioCandidate, hasAudio: boolean, hasBrief: boolean) {
   const accepted = new Set(candidate.acceptedInputs);
-  if (hasAudio && !hasBrief) return accepted.has("audio") || accepted.has("audio_only") || accepted.has("assetId") || accepted.has("audio_and_brief");
+  if (hasAudio && !hasBrief) return accepted.has("audio") || accepted.has("audio_only") || accepted.has("assetId");
   if (!hasAudio && hasBrief) return accepted.has("brief") || accepted.has("brief_only");
   if (hasAudio && hasBrief) return accepted.has("audio_and_brief") || (accepted.has("audio") && accepted.has("brief")) || (accepted.has("assetId") && accepted.has("brief"));
   return accepted.has("empty");
 }
 
+const PRIMARY_SCENARIO_ORDER = ["audio_to_brief_stage2", "brief_to_stage2", "audio_and_brief_stage2"];
+
+export function limitScenarioDecisionCandidates(
+  candidates: AutomationScenarioCandidate[],
+  proposedScenarioId: string,
+  hasAudio: boolean,
+  hasBrief: boolean,
+  limit = 4,
+): AutomationScenarioCandidate[] {
+  const compatible = candidates.filter((candidate) => matchesInput(candidate, hasAudio, hasBrief));
+  // When the caller proposes a scenario, Decision should compare it only with
+  // the three supported primary workflows. Input-shape compatibility alone
+  // admits dozens of unrelated legacy chains and bloats/weakens the decision.
+  const decisionPool = proposedScenarioId
+    ? compatible.filter((candidate) => candidate.id === proposedScenarioId || PRIMARY_SCENARIO_ORDER.includes(candidate.id))
+    : compatible;
+  const priority = new Map<string, number>([[proposedScenarioId, 0], ...PRIMARY_SCENARIO_ORDER.map((id, index) => [id, index + 1] as const)]);
+  return decisionPool
+    .map((candidate, index) => ({ candidate, index, priority: priority.get(candidate.id) ?? PRIMARY_SCENARIO_ORDER.length + 1 }))
+    .sort((a, b) => a.priority - b.priority || a.index - b.index)
+    .slice(0, Math.max(1, limit))
+    .map(({ candidate }) => candidate);
+}
+
 export async function selectAutomationScenario(input: {
   text: string;
   candidates: AutomationScenarioCandidate[];
+  proposedScenarioId?: string;
   hasAudio: boolean;
   hasBrief: boolean;
   model: string;
@@ -26,7 +51,7 @@ export async function selectAutomationScenario(input: {
   if (!text || text.length > 4000) return { status: "unsupported", reason: "User request must contain 1–4000 characters." };
   if (!input.model.trim()) return { status: "unavailable", reason: "Decision model is not selected." };
   if (!isAllowedLocalBaseUrl(input.baseUrl)) return { status: "unavailable", reason: "Decision endpoint must be a local HTTP(S) address." };
-  const candidates = input.candidates.filter((candidate) => matchesInput(candidate, input.hasAudio, input.hasBrief));
+  const candidates = limitScenarioDecisionCandidates(input.candidates, input.proposedScenarioId ?? "", input.hasAudio, input.hasBrief);
   if (!candidates.length) return { status: "missing_candidate", reason: "No available Automation scenario accepts the supplied inputs." };
 
   const client = new AtomicChatClient(input.baseUrl, input.apiKey);

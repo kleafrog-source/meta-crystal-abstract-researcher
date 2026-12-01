@@ -46,7 +46,8 @@ describe("Automation route data bindings", () => {
             expect(source.actionId).toBe("text.qwen.resolved");
           }
           if (binding.name === "stage1") expect(["text.qwen.resolved", "text.gemma.awtd", "text.gemma.resolved"]).toContain(source.actionId);
-          if (binding.name.startsWith("source") && stage.actionId === "brief.combine_segment_texts") expect(["text_features.reverse_query", "text_features.describe_llm", "text_features.build", "audio.describe_gaps.lfm3"]).toContain(source.actionId);
+          if (binding.name === "sources" && stage.actionId === "result.export_files") expect(source.outputDefinitions.some((output) => output.kind === "parameter-bank" || output.kind === "brief" || output.kind === "flowmusic-timeline")).toBe(true);
+          else if (binding.name.startsWith("source") && stage.actionId === "brief.combine_segment_texts") expect(["text_features.reverse_query", "text_features.describe_llm", "text_features.build", "audio.describe_gaps.lfm3"]).toContain(source.actionId);
           else if (binding.name === "sources" && stage.actionId === "data.merge" && scenario.id === "am2-two-briefs-merge-qwen-h") expect(["brief.from_template", "brief.from_crystal"]).toContain(source.actionId);
           else if (binding.name === "source" && stage.actionId === "result.bundle") expect(BANK_ACTIONS.has(source.actionId)).toBe(true);
           else if (binding.name.startsWith("source")) expect(["text.qwen.resolved", "text.gemma.awtd", "text.gemma.resolved", "audio.clap.resolved", "spec.siglip.resolved"]).toContain(source.actionId);
@@ -91,7 +92,7 @@ describe("Automation route data bindings", () => {
     expect(route.stages.map((stage) => stage.actionId)).toEqual([
       "audio.segment", "audio.analyze", "audio.gemma.awtd", "audio.clap.resolved", "spec.siglip.resolved",
       "text_features.build", "text_features.reverse_query", "text_features.describe_llm", "brief.combine_segment_texts",
-      "text.qwen.resolved", "stage2.server",
+      "text.qwen.resolved", "stage2.server", "result.export_files",
     ]);
     for (const [actionId, topK] of [["audio.gemma.awtd", 10], ["audio.clap.resolved", 6], ["spec.siglip.resolved", 4], ["text.qwen.resolved", 40]] as const) {
       const stage = route.stages.find((item) => item.actionId === actionId)!;
@@ -103,21 +104,29 @@ describe("Automation route data bindings", () => {
     expect(qwen.inputBindings.some((binding) => binding.name === "brief" && binding.from === `stage:${combine.stageId}`)).toBe(true);
     const stage2 = route.stages.find((stage) => stage.actionId === "stage2.server")!;
     expect(stage2.inputBindings.some((binding) => binding.name === "stage1" && binding.from === `stage:${qwen.stageId}`)).toBe(true);
+    const segment = route.stages.find((stage) => stage.actionId === "audio.segment")!;
+    for (const actionId of ["audio.gemma.awtd", "audio.clap.resolved", "spec.siglip.resolved", "text_features.build"] as const) {
+      expect(route.stages.find((stage) => stage.actionId === actionId)?.inputBindings).toContainEqual({ name: "segmentPlan", from: `stage:${segment.stageId}`, port: "result" });
+    }
   });
 
   it("defines B as a six-window fan-out with explicit CLAP, SigLIP, and sampled LFM3 inputs", () => {
     const scenario = AUTOMATION_SCENARIOS.find((item) => item.id === "am2-audio-fanout-b")!;
     expect(ACTION_SUPPORTED.has("audio.describe_segments.lfm3")).toBe(true);
     expect(scenario.stages.map((stage) => stage.actionId)).toEqual([
-      "audio.segment", "audio.clap.resolved", "spec.siglip.resolved", "audio.describe_segments.lfm3",
+      "audio.segment", "audio.clap.resolved", "spec.siglip.resolved", "audio.describe_segments.lfm3", "result.export_files",
     ]);
     expect(scenario.stages[0]!.settings.effective).toMatchObject({
       boundaryMode: "uniform", countMode: "exact", requestedCount: 6, maximumCount: 6,
     });
-    for (const stage of scenario.stages.slice(1)) {
+    for (const stage of scenario.stages.slice(1, 4)) {
       expect(stage.inputBindings).toEqual([{ name: "segmentPlan", from: `stage:${scenario.stages[0]!.stageId}`, port: "result" }]);
       expect(stage.inputBindings.some((binding) => binding.port === "order")).toBe(false);
     }
+    const exporter = scenario.stages.at(-1)!;
+    expect(exporter.inputBindings.filter((binding) => binding.name === "sources").map((binding) => binding.from)).toEqual([
+      `stage:${scenario.stages[1]!.stageId}`, `stage:${scenario.stages[2]!.stageId}`,
+    ]);
     expect(scenario.stages[1]!.settings.effective).toMatchObject({ topK: 8, perSegmentResults: true });
     expect(scenario.stages[2]!.settings.effective).toMatchObject({ topK: 8, perSegmentResults: true });
     expect(scenario.stages[3]!.settings.effective.sampleLimit).toBe(3);
@@ -127,7 +136,7 @@ describe("Automation route data bindings", () => {
     const scenario = AUTOMATION_SCENARIOS.find((item) => item.id === "am2-audio-late-response-g")!;
     const [segment, description, clap] = scenario.stages;
     expect(scenario.stages.map((stage) => stage.actionId)).toEqual([
-      "audio.segment", "audio.describe_segments.lfm3", "audio.clap.resolved",
+      "audio.segment", "audio.describe_segments.lfm3", "audio.clap.resolved", "result.export_files",
     ]);
     expect(segment!.settings.effective).toMatchObject({ boundaryMode: "uniform", countMode: "exact", requestedCount: 5, maximumCount: 5 });
     expect(description!.inputBindings).toEqual([{ name: "segmentPlan", from: `stage:${segment!.stageId}`, port: "result" }]);
@@ -140,7 +149,7 @@ describe("Automation route data bindings", () => {
 
   it("defines C as a production-safe checkpointed CLAP route without test failure switches", () => {
     const scenario = AUTOMATION_SCENARIOS.find((item) => item.id === "am2-audio-resume-c")!;
-    expect(scenario.stages.map((stage) => stage.actionId)).toEqual(["audio.segment", "audio.clap.resolved"]);
+    expect(scenario.stages.map((stage) => stage.actionId)).toEqual(["audio.segment", "audio.clap.resolved", "result.export_files"]);
     expect(scenario.stages[0]!.settings.effective).toMatchObject({ boundaryMode: "uniform", countMode: "exact", requestedCount: 4, maximumCount: 4 });
     expect(scenario.stages[1]!.inputBindings).toContainEqual({ name: "segmentPlan", from: `stage:${scenario.stages[0]!.stageId}`, port: "result" });
     expect(scenario.stages[1]!.settings.effective).toMatchObject({ topK: 6, perSegmentResults: true, checkpointSegments: true });
@@ -151,7 +160,7 @@ describe("Automation route data bindings", () => {
     const route = AUTOMATION_SCENARIOS.find((item) => item.id === "audio-to-brief-gap-fill")!;
     const actions = route.stages.map((stage) => stage.actionId);
     expect(actions).toContain("audio.describe_gaps.lfm3");
-    expect(actions.at(-1)).toBe("brief.combine_segment_texts");
+    expect(actions.at(-2)).toBe("brief.combine_segment_texts");
     expect(actions).not.toContain("stage2.server");
     const gap = route.stages.find((stage) => stage.actionId === "audio.describe_gaps.lfm3")!;
     expect(gap.inputBindings.map((binding) => [binding.name, binding.from])).toEqual(expect.arrayContaining([
@@ -165,7 +174,7 @@ describe("Automation route data bindings", () => {
 describe("AM2 A/D scenario mappings", () => {
   it("maps A to a templated Brief followed by Qwen resolved retrieval", () => {
     const scenario = AUTOMATION_SCENARIOS.find((item) => item.id === "am2-template-qwen-a")!;
-    expect(scenario.stages.map((stage) => stage.actionId)).toEqual(["brief.from_template", "text.qwen.resolved"]);
+    expect(scenario.stages.map((stage) => stage.actionId)).toEqual(["brief.from_template", "text.qwen.resolved", "result.export_files"]);
     expect(scenario.stages[0]!.settings.effective.templateBrief).toContain("{{mood}}");
     expect(scenario.stages[0]!.settings.effective.templateBrief).toContain("{{space}}");
     expect(scenario.stages[1]!.settings.effective.topK).toBe(10);
@@ -174,7 +183,7 @@ describe("AM2 A/D scenario mappings", () => {
 
   it("maps D as distinct Gemma AWTD and resolved passes with an explicit artifact binding", () => {
     const scenario = AUTOMATION_SCENARIOS.find((item) => item.id === "am2-gemma-two-pass-d")!;
-    expect(scenario.stages.map((stage) => stage.actionId)).toEqual(["brief.from_template", "text.gemma.awtd", "text.qwen.resolved", "text.gemma.resolved"]);
+    expect(scenario.stages.map((stage) => stage.actionId)).toEqual(["brief.from_template", "text.gemma.awtd", "text.qwen.resolved", "text.gemma.resolved", "result.export_files"]);
     expect(scenario.stages[3]!.inputBindings).toContainEqual({ name: "identityBank", from: `stage:${scenario.stages[1]!.stageId}`, port: "result" });
     expect(scenario.stages[3]!.inputBindings).toContainEqual({ name: "qwenAnchors", from: `stage:${scenario.stages[2]!.stageId}`, port: "result" });
     expect(scenario.stages[3]!.inputBindings).toContainEqual({ name: "brief", from: `stage:${scenario.stages[0]!.stageId}`, port: "result" });
@@ -186,10 +195,10 @@ describe("AM2 A/D scenario mappings", () => {
   it("maps F's Stage-2 output separately and bundles the selected Gemma and Stage-2 artifact references", () => {
     const scenario = AUTOMATION_SCENARIOS.find((item) => item.id === "am2-persistent-bundle-f")!;
     expect(scenario.stages.map((stage) => stage.actionId)).toEqual([
-      "brief.from_template", "text.qwen.resolved", "text.gemma.awtd", "text.gemma.resolved", "stage2.server", "result.bundle",
+      "brief.from_template", "text.qwen.resolved", "text.gemma.awtd", "text.gemma.resolved", "stage2.server", "result.export_files", "result.bundle",
     ]);
     expect(scenario.stages[4]!.inputBindings).toContainEqual({ name: "stage1", from: `stage:${scenario.stages[1]!.stageId}`, port: "result" });
-    expect(scenario.stages[5]!.inputBindings.filter((binding) => binding.name === "source").map((binding) => binding.from)).toEqual([
+    expect(scenario.stages[6]!.inputBindings.filter((binding) => binding.name === "source").map((binding) => binding.from)).toEqual([
       `stage:${scenario.stages[3]!.stageId}`, `stage:${scenario.stages[4]!.stageId}`,
     ]);
   });

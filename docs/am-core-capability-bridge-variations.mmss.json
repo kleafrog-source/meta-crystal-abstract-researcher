@@ -1,0 +1,230 @@
+{
+  "SYNTHESIZED_MMSS_SYSTEM": {
+    "meta": {
+      "id": "am-core-capability-bridge-variations",
+      "version": "0.1.0",
+      "language": "ru",
+      "status": "exploratory_design",
+      "selection_rationale": "Сформированы семь различающихся маршрутов обогащения AM-Core механизмами из Music Suite; выбор оставлен условным, поскольку главный пользовательский результат ещё не выбран."
+    },
+    "task": {
+      "objective": "Исследовать варианты развития возможностей и интерфейса AM-Core с учётом MIDI и stems, сохранив AM-Core ориентированным на поиск, анализ и работу с параметрами до отдельного решения о расширении границ продукта.",
+      "operation": "explore_variations",
+      "artifact_type": "capability_structure_bridge companion study",
+      "foundation": "local source intake and user-stated direction",
+      "working_mode": "explore",
+      "active_parameters": {
+        "variation_count": 7,
+        "min_elements": 2,
+        "max_elements": 3,
+        "template_style": "→",
+        "thematic_focus": "перенос способов работы с аудио, MIDI и stems из Music Suite в поисково-аналитический контур AM-Core",
+        "hardness": "balanced",
+        "active_principles": ["P1", "P2", "P3", "P4", "P5", "P7", "P8", "P9", "P10"],
+        "constraints": [
+          "Не менять исходный код и не выполнять интеграцию.",
+          "Не считать AM-Core целью создания полноценной DAW без отдельного решения.",
+          "Не выдавать сходство за доказанный инвариант или изоморфизм.",
+          "Отделять подтверждённые следы исходников от предложенных механизмов."
+        ]
+      }
+    },
+    "artifact": {
+      "module_ref": "capability_structure_bridge",
+      "study_scope": {
+        "source_system": "Music Suite",
+        "target_system": "AM-Core",
+        "shared_objective": "Повысить полезность обнаружения и интерпретации музыкального материала, исследуя возможную роль MIDI, stems и их временной контекста.",
+        "current_boundary": "Варианты дизайна и пути выбора; без патча, переноса кода или проверки runtime-поведения."
+      },
+      "source_evidence": [
+        {
+          "id": "ev_am_audio_timeline",
+          "system": "AM-Core",
+          "source_ref": "src/components/pages/AudioToParameterPage.tsx; docs/audio-to-parameter.md",
+          "observation": "Исходники и документация описывают сегментированный анализ аудио, временные узлы, CLAP/SigLIP результаты и просмотр на таймлайне.",
+          "verification_state": "source_inspected",
+          "limits": "Это поверхностная проверка перечисленных файлов, а не полный аудит всех функций приложения."
+        },
+        {
+          "id": "ev_am_midi_stem_search",
+          "system": "AM-Core",
+          "source_ref": "Поиск по src, package.json, requirements.txt и python_engine; запросы MIDI API/parser, audio-to-MIDI, Demucs/audio-separator/source separation",
+          "observation": "В проверенном поисковом срезе не найдено совпадений, указывающих на реализацию MIDI-импорта или разделения на stems.",
+          "verification_state": "bounded_search_no_match",
+          "limits": "Отсутствие совпадений в этом поиске не доказывает отсутствия любой связанной логики в репозитории или внешнем сервисе."
+        },
+        {
+          "id": "ev_music_suite_midi_stems",
+          "system": "Music Suite",
+          "source_ref": "README.md; audioqi/editor/jobs.py; audioqi/editor/separation.py",
+          "observation": "Документация заявляет импорт/экспорт MIDI, аудио-в-MIDI, редактирование клипов и работу со stem separation; исходники содержат операции to_midi и separate.",
+          "verification_state": "documentation_and_source_inspected",
+          "limits": "Реальный runtime и совместимость с AM-Core в этом исследовании не проверялись."
+        }
+      ],
+      "variations": [
+        {
+          "id": "var_01_retrieval_first_media_evidence",
+          "name": "Сначала новые виды свидетельств для поиска",
+          "situation": "Нужно обогатить поиск и анализ AM-Core, оставив создание музыки и редактирование материала вне первой границы.",
+          "elements": [
+            {"name": "mmss-metacrystal-variation-generator", "kind": "skill", "contribution": "Разводит исследовательские варианты по осям задачи; версия 0.2.0, draft-unvalidated."},
+            {"name": "capability_structure_bridge", "kind": "MMSS module", "contribution": "Хранит соответствия, различия, источники и неизвестные без автоматического слияния."},
+            {"name": "Модуль MIDI/stem evidence intake", "kind": "proposed capability", "contribution": "Преобразует импортированный материал в проверяемые поисковые признаки и временные ссылки."}
+          ],
+          "principles": ["P2", "P3", "P7"],
+          "goal": "Проверить, улучшают ли MIDI- и stem-признаки текущий поиск по параметрам без смены назначения AM-Core.",
+          "activation_template": "mmss-metacrystal-variation-generator → capability_structure_bridge → retrieval-first MIDI/stem evidence intake",
+          "tradeoffs": ["Самый близкий к текущему аудио-поиску путь.", "Нужно отдельно определить полезные MIDI-признаки и их связь с каталогом параметров."]
+        },
+        {
+          "id": "var_02_shared_timeline_session",
+          "name": "Общий временной контекст",
+          "situation": "Пользователю важно сопоставлять исходное аудио, события MIDI, stem-слои и результаты анализа по времени.",
+          "elements": [
+            {"name": "mmss-metacrystal-variation-generator", "kind": "skill", "contribution": "Формирует отличающийся маршрут вокруг переходов и порядка операций; версия 0.2.0, draft-unvalidated."},
+            {"name": "capability_structure_bridge", "kind": "MMSS module", "contribution": "Фиксирует сохранённые и изменённые отношения между временными объектами."},
+            {"name": "Модель evidence session с общей шкалой времени", "kind": "proposed data model", "contribution": "Связывает сегменты, MIDI-события, stem-происхождение и результаты поиска, не предполагая редактирование."}
+          ],
+          "principles": ["P1", "P4", "P7"],
+          "goal": "Сделать музыкальный контекст навигационным и сравнимым между режимами анализа.",
+          "activation_template": "mmss-metacrystal-variation-generator → capability_structure_bridge → shared-timeline evidence-session design",
+          "tradeoffs": ["Хорошо использует существующую сегментацию и таймлайн аудио.", "Требует определить устойчивую идентичность источника и синхронизацию временных шкал."]
+        },
+        {
+          "id": "var_03_midi_performance_control",
+          "name": "MIDI как вход исполнения и управления",
+          "situation": "Цель — использовать ноты, velocity, темп или контроллеры как активный вход в Stage/Automation.",
+          "elements": [
+            {"name": "mmss-metacrystal-variation-generator", "kind": "skill", "contribution": "Выделяет маршрут, меняющий тип входных данных и управляющее направление; версия 0.2.0, draft-unvalidated."},
+            {"name": "capability_structure_bridge", "kind": "MMSS module", "contribution": "Проверяет, какие отношения MIDI-исполнения могут быть отображены на параметры и где семантики расходятся."},
+            {"name": "MIDI-to-Stage/Automation adapter", "kind": "proposed adapter", "contribution": "Переводит выбранные события по явным правилам и границам допустимых значений."}
+          ],
+          "principles": ["P4", "P5", "P10"],
+          "goal": "Исследовать управляемый MIDI-путь, сохраняя различие между музыкальным исполнением и значениями параметров оборудования.",
+          "activation_template": "mmss-metacrystal-variation-generator → capability_structure_bridge → MIDI performance/control adapter mapping",
+          "tradeoffs": ["Может дать прямой интерактивный сценарий.", "Высок риск семантического смешения; соответствия нельзя выводить из похожих названий. Поддержка MIDI-устройств отдельно не проверена."]
+        },
+        {
+          "id": "var_04_stem_aware_retrieval",
+          "name": "Поиск с учётом stems",
+          "situation": "Нужно выяснить, даёт ли анализ выделенного вокала, ударных или других частей более точные кандидаты, чем анализ полного микса.",
+          "elements": [
+            {"name": "mmss-metacrystal-variation-generator", "kind": "skill", "contribution": "Разделяет маршрут по фокусу и модульным включениям; версия 0.2.0, draft-unvalidated."},
+            {"name": "capability_structure_bridge", "kind": "MMSS module", "contribution": "Сохраняет происхождение stem-результатов и различия между системой-источником и целевой системой."},
+            {"name": "Опциональный stem-aware retrieval provider", "kind": "proposed provider", "contribution": "Передаёт результат разделения в анализ с сохранением связи с исходным миксом и моделью."}
+          ],
+          "principles": ["P2", "P3", "P7", "P8"],
+          "goal": "Сравнить точность и полезность поиска по миксу и отдельным stems на одних и тех же запросах.",
+          "activation_template": "mmss-metacrystal-variation-generator → capability_structure_bridge → optional stem-aware retrieval provider",
+          "tradeoffs": ["Можно включать по запросу и отключать при ограниченных ресурсах.", "Нужны оценка качества разделения, модели, время обработки, место хранения и политика лицензирования."]
+        },
+        {
+          "id": "var_05_non_destructive_media_workspace",
+          "name": "Неразрушающая рабочая сессия",
+          "situation": "Цель может включать создание и редактирование музыкального материала в AM-Core, а не только его поиск.",
+          "elements": [
+            {"name": "mmss-metacrystal-variation-generator", "kind": "skill", "contribution": "Открывает отдельный outcome-класс с существенно иной продуктовой границей; версия 0.2.0, draft-unvalidated."},
+            {"name": "capability_structure_bridge", "kind": "MMSS module", "contribution": "Сравнивает рабочие состояния и ограничения редактора и аналитической системы."},
+            {"name": "Многодорожечная неразрушающая media session", "kind": "proposed product capability", "contribution": "Объединяет MIDI-клипы, аудио/stem-дорожки, анализ и версии результата в редактируемом контексте."}
+          ],
+          "principles": ["P1", "P5", "P9"],
+          "goal": "Определить, нужен ли AM-Core собственный производственный контур или достаточно связанного специализированного редактора.",
+          "activation_template": "mmss-metacrystal-variation-generator → capability_structure_bridge → non-destructive media workspace boundary study",
+          "tradeoffs": ["Самый широкий сценарий UI и функций.", "Существенно расширяет продуктовую область, стоимость, требования к взаимодействию и поддержку форматов."]
+        },
+        {
+          "id": "var_06_automation_pipeline",
+          "name": "Явный конвейер действий",
+          "situation": "Пользователь хочет повторяемую последовательность импорта, анализа, разделения, сравнения и передачи результата.",
+          "elements": [
+            {"name": "mmss-metacrystal-variation-generator", "kind": "skill", "contribution": "Варьирует направленный переход между состояниями; версия 0.2.0, draft-unvalidated."},
+            {"name": "capability_structure_bridge", "kind": "MMSS module", "contribution": "Описывает контракты этапов, зависимости, несовместимости и точки решения."},
+            {"name": "Media workflow stages with explicit handoffs", "kind": "proposed workflow", "contribution": "Связывает существующие и будущие операции как наблюдаемые этапы с отдельным результатом и происхождением."}
+          ],
+          "principles": ["P4", "P7", "P10"],
+          "goal": "Сделать мультимодальный сценарий повторяемым и диагностируемым через границы каждого шага.",
+          "activation_template": "mmss-metacrystal-variation-generator → capability_structure_bridge → staged media-analysis workflow",
+          "tradeoffs": ["Подходит для воспроизводимых действий и явного статуса обработки.", "Может усложнить интерфейс до подтверждения устойчивой последовательности пользовательских задач."]
+        },
+        {
+          "id": "var_07_modality_adapter_bus",
+          "name": "Расширяемые адаптеры свидетельств",
+          "situation": "Ожидаются новые типы музыкальных входов, и нужно не связывать каждый из них напрямую со всеми экранами и движками.",
+          "elements": [
+            {"name": "mmss-metacrystal-variation-generator", "kind": "skill", "contribution": "Рассматривает архитектурную ось операторов и открытого набора модальностей; версия 0.2.0, draft-unvalidated."},
+            {"name": "capability_structure_bridge", "kind": "MMSS module", "contribution": "Сохраняет происхождение, статусы и частичные соответствия для каждого адаптера."},
+            {"name": "Модульный evidence adapter contract", "kind": "proposed architecture", "contribution": "Нормализует выход MIDI/stem/audio провайдеров к общему контракту evidence, не скрывая исходную семантику."}
+          ],
+          "principles": ["P2", "P7", "P8", "P10"],
+          "goal": "Сформировать расширяемую границу, в которую новые источники можно включать независимо и проверяемо.",
+          "activation_template": "mmss-metacrystal-variation-generator → capability_structure_bridge → modular modality evidence-adapter contract",
+          "tradeoffs": ["Поддерживает независимые реализации провайдеров.", "Требует заранее определить минимальный контракт и может быть избыточным для одной-двух функций."]
+        }
+      ],
+      "conditional_direction": {
+        "status": "provisional_no_selection",
+        "if_primary_goal_is_parameter_discovery": "В первую очередь уточнить var_01; проверить временной контекст из var_02 и оставить var_04 опциональным последующим расширением.",
+        "if_primary_goal_is_live_performance_or_control": "Сначала уточнить var_03 и отдельно определить, какой именно MIDI-сценарий нужен.",
+        "if_primary_goal_is_music_creation_and_editing": "Рассматривать var_05 как изменение продуктовой границы и сравнить его с использованием Music Suite как отдельного инструмента.",
+        "reason_no_final_winner": "Пользователь обозначил направление улучшения, но ещё не выбрал первичный результат; доказательств для единственного лучшего пути пока недостаточно."
+      },
+      "candidate_bridge_hypothesis": {
+        "statement": "Переносимым объектом между аналитической системой и музыкальным редактором может быть свидетельство о материале, содержащее источник, временную область, способ получения, степень проверки и предполагаемое следующее действие.",
+        "correspondence_kind": "analogy",
+        "verification_state": "unverified_hypothesis",
+        "limit": "Это проектная гипотеза о полезной форме обмена; она не подтверждает связь приложений, общий инвариант или изоморфизм."
+      },
+      "future_steps": [
+        {"id": "next_01_choose_outcome", "status": "planned", "purpose": "Выбрать первичный результат: поиск по музыкальным данным, интерактивное управление, редактируемая сессия либо автоматизируемый анализ.", "outputs": ["selected_outcome", "success_conditions"], "stop_condition": "Приоритет результата не выбран."},
+        {"id": "next_02_trace_user_paths", "status": "planned", "purpose": "Сопоставить выбранный вариант с фактическими экранами, состояниями, API, данными и ограничениями обеих систем.", "outputs": ["bounded_capability_maps", "evidence_links", "unknowns"], "stop_condition": "Нет источника, подтверждающего критичное поведение."},
+        {"id": "next_03_define_evidence_contract", "status": "planned", "purpose": "Определить переносимый артефакт и минимальные поля происхождения, времени, доверия, результата и обратной ссылки на исходник.", "outputs": ["candidate_artifact_contract", "loss_and_conflict_map"], "stop_condition": "Семантика входных данных или требуемых выходов неоднозначна."},
+        {"id": "next_04_compare_costs", "status": "planned", "purpose": "Сравнить выбранные варианты по пользовательской ценности, сложности, ресурсам, моделям, хранению, лицензиям и обслуживанию.", "outputs": ["decision_matrix", "deferred_capabilities"], "stop_condition": "Критичные зависимости не подтверждены."},
+        {"id": "next_05_select_scope", "status": "planned", "purpose": "Зафиксировать выбранный путь, исключения и границы минимального первого изменения.", "outputs": ["accepted_scope", "non_goals"], "decision_owner": "Пользователь", "stop_condition": "Нет выбора или достаточных критериев."},
+        {"id": "next_06_prepare_reviewable_design", "status": "planned", "purpose": "Подготовить отдельный дизайн/план изменения с интерфейсными состояниями, адаптерами и критериями проверки.", "outputs": ["reviewable_design", "verification_plan"], "stop_condition": "Не определены целевая ветка и критерии результата."},
+        {"id": "next_07_implement_only_after_scope", "status": "planned", "purpose": "После отдельного решения перейти к реализации выбранного ограниченного пути и проверить его по согласованным критериям.", "outputs": ["implemented_change", "check_records"], "stop_condition": "Объём работ или обязательные проверки не определены."}
+      ],
+      "execution_boundary": {
+        "completed_now": ["Поверхностная проверка выбранных локальных источников", "Семь проектных вариаций", "Условные критерии выбора и карта будущих шагов"],
+        "not_done": ["Полный аудит обоих приложений", "Проверка пользовательских сценариев в браузере", "Подтверждение runtime-поведения Music Suite или AM-Core", "Выбор окончательного пути", "Изменение исходного кода, API, конфигурации или установленных моделей"],
+        "ports_note": "Локальные порты приложений не являются доказательством общей схемы, обмена данными или интеграции."
+      }
+    },
+    "provenance": {
+      "sources": [
+        {"id": "src_generator_skill", "kind": "skill", "title": "mmss-metacrystal-variation-generator", "locator": "C:/Users/abstract/.codex/skills/mmss-metacrystal-variation-generator/SKILL.md and user-supplied activation", "version": "0.2.0", "maturity": "test_candidate; draft-unvalidated", "scope_used": "Explore mode; seven variations, distinct task axes, activation templates, parameter transparency and provenance honesty."},
+        {"id": "src_bridge_module", "kind": "MMSS module", "title": "capability_structure_bridge", "locator": "D:/dev/personal/projects/music-suite/docs/mmss-json-bridge.json", "version": "0.1.0", "scope_used": "Preserve correspondences, source-specific extensions, unknowns, provenance and verification boundaries; do not apply changes."},
+        {"id": "src_am_core", "kind": "local source inspection", "title": "AM-Core documentation and source", "locator": "D:/dev/personal/projects/mmss-meta-crystal/README.md; docs/audio-to-parameter.md; src/components/pages/AudioToParameterPage.tsx; bounded source search", "accessed_at": "2026-11-20", "scope_used": "Confirm existing segmented audio-analysis surface and bounded-search result for direct MIDI/stem implementation markers."},
+        {"id": "src_music_suite", "kind": "local source inspection", "title": "Music Suite documentation and source", "locator": "D:/dev/personal/projects/music-suite/README.md; audioqi/editor/jobs.py; audioqi/editor/separation.py", "accessed_at": "2026-11-20", "scope_used": "Confirm documentation claims and source operation names for MIDI conversion and stem separation."},
+        {"id": "src_user_goal", "kind": "user_requirement", "title": "AM-Core enrichment direction", "locator": "Current and preceding user messages", "scope_used": "Improve AM-Core UI/functionality with ideas from Music Suite; consider MIDI support and stems; preserve exploratory path selection."}
+      ],
+      "method_note": "Variation principles P1-P10 are working lenses from the supplied skill, not universal laws. Candidate mechanisms and conditional direction are design hypotheses, not verified architecture."
+    },
+    "assumptions": [
+      "AM-Core remains primarily a search, analysis and parameter-workbench product unless the user chooses to broaden it.",
+      "MIDI and stems are candidates for added evidence or workflow inputs; their required depth is unknown.",
+      "Local source snippets describe repository content but do not establish complete feature behavior or performance on the user's hardware."
+    ],
+    "limitations": [
+      "The intake was shallow and read-only; it was not a full source or UI audit.",
+      "No variation was implemented or runtime-validated.",
+      "No hardware performance, model installation, licensing review or dataset-quality assessment was performed.",
+      "No structural isomorphism between Music Suite and AM-Core is asserted."
+    ],
+    "validation": {
+      "checks": [
+        {"id": "check_requested_variation_count", "scope": "artifact.variations", "method": "Count variation objects and verify each has elements, principles, goal and activation template.", "status": "pending_json_parse", "findings": []},
+        {"id": "check_claim_boundaries", "scope": "source_evidence and candidate_bridge_hypothesis", "method": "Manual distinction between source-backed observations, bounded negative search results and design hypotheses.", "status": "passed", "findings": ["No isomorphism, integration or runtime success is claimed."]},
+        {"id": "check_no_source_mutation", "scope": "execution_boundary", "method": "Artifact-only change; application code is outside this deliverable.", "status": "passed", "findings": ["No app source change was made."]}
+      ],
+      "warnings": ["The variation-generator skill identifies itself as draft-unvalidated.", "Choose a primary user outcome before converting any route into implementation scope."]
+    },
+    "state": {
+      "task_outcome": "exploration_complete",
+      "implementation_status": "design_artifact_only",
+      "execution_status": "seven routes and a future decision path prepared; no app behavior changed",
+      "deployment_status": "not_applicable"
+    }
+  }
+}

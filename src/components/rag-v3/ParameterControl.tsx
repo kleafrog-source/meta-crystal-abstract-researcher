@@ -20,6 +20,7 @@ import { resolveDomainStyle } from "./domain-style";
 import { V3InfoTip, V3Tooltip } from "./V3Tooltip";
 import { ACOUSTIC_DOMAIN_LAYERS, GLOBAL_CONSENSUS_LAYER } from "@/lib/domain-layers";
 import { classifyDomainLayer } from "@/lib/am-parameters-catalogue/domain-layer-config";
+import { useUiText } from "@/lib/ui-i18n";
 
 export function ParameterControl(props: {
   param: ActiveParameter;
@@ -34,6 +35,7 @@ export function ParameterControl(props: {
   dataScope?: "am-stage";
   titleOrder?: "en-ru" | "ru-en";
 }) {
+  const t = useUiText();
   const storeUpdateParameterValue = useRagV3Store(
     (state) => state.updateParameterValue,
   );
@@ -46,16 +48,17 @@ export function ParameterControl(props: {
   };
   const hasSelection = props.param.value_status === "selected" || props.param.value_status === "selected_matches_default";
   const hasExplicitStatus = props.param.value_status !== undefined;
-  const hasValue = hasSelection
+  const domainUnavailable = props.param.value_status === "domain_unavailable";
+  const hasValue = domainUnavailable ? false : hasSelection
     ? props.param.selected_value !== undefined
     : hasExplicitStatus ? false : props.param.current_value !== undefined || props.param.suggested_value !== undefined;
-  const displayValue = props.param.selected_value !== undefined
+  const displayValue = domainUnavailable ? undefined : props.param.selected_value !== undefined
     ? props.param.selected_value
     : props.param.current_value !== undefined ? props.param.current_value : props.param.suggested_value;
   const formatValue = (value: ParameterValue | undefined) => value === undefined ? "—" : value !== null && typeof value === "object" ? JSON.stringify(value) : String(value);
   const numericValue = typeof displayValue === "number" ? displayValue : Number(displayValue) || 0;
   const textValue = hasValue ? formatValue(displayValue) : "—";
-  const selectionLabel = props.param.value_status ?? "value_not_selected";
+  const selectionLabel = domainUnavailable ? t("Value unavailable: no declared domain") : props.param.value_status ?? "value_not_selected";
   const rawNames = props.param as ActiveParameter & { name_en?: string; name?: string };
   const englishName = rawNames.name_en?.trim() || rawNames.name?.trim() || props.param.technical_name.replace(/_/g, " ");
   const russianName = props.param.name_ru?.trim() || "";
@@ -86,8 +89,8 @@ export function ParameterControl(props: {
     const percent = props.param.ui_element === "Select" && options.length > 1
       ? Math.max(0, selected) / (options.length - 1) * 100
       : Math.max(0, Math.min(100, (numericValue - min) / Math.max(1e-9, max - min) * 100));
-    const fullInfo = [props.param.technical_name, props.param.name_ru, props.param.category, props.param.ui_element, props.param.unit, props.param.source, `catalogue default ${formatValue(props.param.catalogue_default ?? props.param.default)} (metadata)`, `selection ${selectionLabel}`, props.param.selection_detail ?? props.param.detail].filter(Boolean).join(" · ");
-    const compactControl = !hasValue ? <div role="status" className="px-1 text-center text-[9px] text-amber-300">No selected value · {selectionLabel}</div> : props.param.ui_element === "Range" ? <div className="console-knob-wrap"><div className="console-knob" style={{ "--knob-pct": `${percent}%`, "--knob-sweep": `${percent * 2.7}deg`, "--knob-rotation": `${percent * 2.7 - 135}deg`, "--domain-accent": layerColor } as React.CSSProperties} aria-hidden="true"><span /></div><input data-am-stage-fader={props.dataScope ? props.param.technical_name : undefined} aria-label={`${props.param.technical_name}: ${textValue}`} className="console-knob-input" type="range" min={min} max={max} step={step} value={Math.max(min, Math.min(max, numericValue))} onChange={(event) => updateParameterValue(props.param.technical_name, roundToStep(Number(event.target.value), min, step))} /></div>
+    const fullInfo = [props.param.technical_name, props.param.name_ru, props.param.category, props.param.ui_element, props.param.unit, props.param.source, ...(!domainUnavailable ? [`catalogue default ${formatValue(props.param.catalogue_default ?? props.param.default)} (metadata)`] : []), `selection ${selectionLabel}`, props.param.selection_detail ?? props.param.detail].filter(Boolean).join(" · ");
+    const compactControl = !hasValue ? <div role="status" className="px-1 text-center text-[9px] text-amber-300">{domainUnavailable ? selectionLabel : `No selected value · ${selectionLabel}`}</div> : props.param.ui_element === "Range" ? <div className="console-knob-wrap"><div className="console-knob" style={{ "--knob-pct": `${percent}%`, "--knob-sweep": `${percent * 2.7}deg`, "--knob-rotation": `${percent * 2.7 - 135}deg`, "--domain-accent": layerColor } as React.CSSProperties} aria-hidden="true"><span /></div><input data-am-stage-fader={props.dataScope ? props.param.technical_name : undefined} aria-label={`${props.param.technical_name}: ${textValue}`} className="console-knob-input" type="range" min={min} max={max} step={step} value={Math.max(min, Math.min(max, numericValue))} onChange={(event) => updateParameterValue(props.param.technical_name, roundToStep(Number(event.target.value), min, step))} /></div>
       : props.param.ui_element === "Toggle" ? <RangeControl param={props.param} value={numericValue} accentColor={props.useDomainLayerColors ? layerColor : undefined} onChange={(value) => updateParameterValue(props.param.technical_name, value)} />
       : props.param.ui_element === "Select" ? <SelectControl param={props.param} value={textValue} displayMode="standard" accentColor={props.useDomainLayerColors ? layerColor : undefined} onChange={(value) => updateParameterValue(props.param.technical_name, value)} />
       : <TextControl param={props.param} value={textValue} accentColor={props.useDomainLayerColors ? layerColor : undefined} onChange={(value) => updateParameterValue(props.param.technical_name, parseTextValue(value, props.param.ui_element))} />;
@@ -155,11 +158,11 @@ export function ParameterControl(props: {
         {props.displayMode === "detail" ? <div className="console-param-meta mb-2 text-[9px] leading-4 text-muted-foreground">
           {showSecondaryName ? <div>{secondaryName}</div> : null}
           <div>sim {Math.round(props.param.similarity * 100)}% · {props.param.category}</div>
-          <div>{[props.param.ui_element, props.param.unit, props.param.source, `catalogue default ${formatValue(props.param.catalogue_default ?? props.param.default)} (metadata)`, `selection ${selectionLabel}`, props.param.selection_detail ?? props.param.detail].filter(Boolean).join(" · ")}</div>
+          <div>{[props.param.ui_element, props.param.unit, props.param.source, ...(!domainUnavailable ? [`catalogue default ${formatValue(props.param.catalogue_default ?? props.param.default)} (metadata)`] : []), `selection ${selectionLabel}`, props.param.selection_detail ?? props.param.detail].filter(Boolean).join(" · ")}</div>
         </div> : null}
         {props.displayMode === "standard" ? <div className="mb-2 flex flex-wrap items-center gap-1 text-[9px] text-muted-foreground">{showSecondaryName ? <span>{secondaryName}</span> : null}<span>sim {Math.round(props.param.similarity * 100)}%</span><span>{props.param.category}</span></div> : null}
 
-        {!hasValue ? <p role="status" className="rounded border border-amber-400/20 bg-amber-950/10 p-2 text-[10px] text-amber-200">No value selected · {selectionLabel}{props.param.selection_detail ? ` · ${props.param.selection_detail}` : ""}</p> : null}
+        {!hasValue ? <p role="status" className="rounded border border-amber-400/20 bg-amber-950/10 p-2 text-[10px] text-amber-200">{domainUnavailable ? selectionLabel : `No value selected · ${selectionLabel}`}{props.param.selection_detail ? ` · ${props.param.selection_detail}` : ""}</p> : null}
 
         {hasValue && (props.param.ui_element === "Range" ||
         props.param.ui_element === "Toggle" ? (

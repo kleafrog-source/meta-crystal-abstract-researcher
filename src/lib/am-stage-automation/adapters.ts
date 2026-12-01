@@ -15,11 +15,13 @@ import { POST as textRankPost } from "@/app/api/am-stage/param-to-text/rank/rout
 import { POST as textDescribePost } from "@/app/api/am-stage/param-to-text/describe/route";
 import { POST as textReversePost } from "@/app/api/am-stage/param-to-text/reverse-query/route";
 import { buildParamToTextSnapshot } from "@/lib/param-to-text";
+import type { ParamToTextSnapshot } from "@/lib/param-to-text";
 import { smoothAutomationFrames } from "./client-stage2";
 import { planUniformWindows, selectOrderedEvents, AUTOMATION_POLICY, resolveAutomationTemplateSettings, resolveBriefTemplate } from "./policies";
 import { readSegmentWindows } from "./segment-plan";
-import { buildSelectedSegmentBriefInputs, buildSelectedSegmentBriefPrompt } from "./combine-segment-texts";
-import { loadProviderForModelListing } from "@/lib/llm/factory";
+import { buildSelectedSegmentBriefInputs, extractCleanBriefResponse } from "./combine-segment-texts";
+import { packBriefPromptChunks } from "./brief-prompt-chunks";
+import { loadLLMSettings, loadProviderForModelListing } from "@/lib/llm/factory";
 import { ACTION_SUPPORTED } from "./catalog";
 import { requestLocalAdvisor } from "./local-advisor";
 import { parseAdvisorProposal, summarizeAdvisorInputs } from "./llm-advisor";
@@ -27,16 +29,20 @@ import { assertProviderRequestMayStart, NodeOutcomeUnknownError, NodeRequestErro
 import { executeSegmentTextNodes } from "./segment-text-execution";
 import { selectAm2AudioDescriptionSegments } from "./segment-sampling";
 import { buildAutomationFlowmusicTimeline, type FlowmusicInputArtifact } from "./flowmusic-export";
+import { buildAutomationFlowmusicTimelineV2, FLOWMUSIC_TIMELINE_CHARACTER_LIMIT, limitFlowmusicTimelineV2 } from "./flowmusic-timeline-v2";
 import { buildInterstitialGapSamples } from "./interstitial-gaps";
-import { REVERSE_QUERY_PROMPT_VERSION } from "@/lib/cross-modal/reverse-query";
+import { compactSegmentTextSnapshot, splitSegmentTextSnapshot } from "./segment-text-payload";
+import { getTextRequestBudget } from "./text-request-budget";
 import { mergeAutomationArtifacts } from "./merge-data";
 import { helmArtifactConfirmsVocals } from "./helm-gate";
 import { intersectParameterBanks, subtractParameterBanks, type BankSetMode, type BankSetOperationInput } from "./bank-set-operations";
+import { validateGemmaAudioSettings } from "@/lib/gemma-audio-settings";
 import { assembleAutomationText, limitAutomationText } from "./text-operations";
 import { applyFlowJoinPolicies, countFlowRows, evaluateFlowCondition, evaluateFirstMatchRouter, filterFlowRows, joinParameterBankRows, validateFlowCondition, type FlowArtifact } from "./control-flow";
 import { splitAutomationArtifact, type DataSplitChannel } from "./data-split";
 import { selectAutomationData, type DataSelectMode } from "./data-select";
 import { resolveAutomationBrief } from "./brief-input";
+import { buildAutomationResultExports, type ExportSource } from "./result-export";
 
 type StageExecution = AutomationStageDefinition;
 const parametersOf = (value: unknown): ActiveParameter[] => {
@@ -51,7 +57,7 @@ const getRange = (context: AutomationAdapterContext): AutomationAudioRange | und
 const inputArtifact = (context: AutomationAdapterContext, name: string) => context.resolvedInputs[name] as { data?: unknown } | undefined;
 async function jsonRoute<T>(handler: (request: Request) => Promise<Response>, url: string, payload: unknown, signal: AbortSignal): Promise<T> {
   const response = await handler(new Request(`http://automation.local${url}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal }));
-  const value = await response.json().catch(() => ({})) as T & { error?: string; error_category?: string; upstreamStatus?: number; retry_after_ms?: number; raw_response?: string; provider?: string; requestedModel?: string; request_diagnostics?: Record<string, unknown> };
+  const value = await response.json().catch(() => ({})) as T & { error?: string; error_category?: string; upstreamStatus?: number; retry_after_ms?: number; raw_response?: string; raw_response_truncated?: boolean; provider?: string; requestedModel?: string; request_diagnostics?: Record<string, unknown> };
   if (!response.ok) {
     const message = value.error || `${url} failed with HTTP ${response.status}.`;
     const embeddedStatus = /(?:HTTP|status)\s+(\d{3})/iu.exec(message)?.[1];
@@ -60,7 +66,7 @@ async function jsonRoute<T>(handler: (request: Request) => Promise<Response>, ur
     const retryAfterDate = retryAfter && !/^\d+(?:\.\d+)?$/u.test(retryAfter) ? Date.parse(retryAfter) : Number.NaN;
     const headerRetryMs = retryAfter ? (/^\d+(?:\.\d+)?$/u.test(retryAfter) ? Number(retryAfter) * 1000 : Number.isFinite(retryAfterDate) ? Math.max(0, retryAfterDate - Date.now()) : undefined) : undefined;
     const category = value.error_category === "format" ? "format" : value.error_category === "invalid" ? "invalid" : /JSON|parse|usable (?:EN|RU)|missing .*description|three key concepts/iu.test(message) ? "format" : status === 499 ? "network" : response.status >= 500 || status === 408 || status === 425 || status === 429 || status >= 500 ? "http" : "invalid";
-    const responseDiagnostics = { ...(value.request_diagnostics ? { modelRequest: value.request_diagnostics } : {}), ...(value.provider ? { provider: value.provider } : {}), ...(value.requestedModel ? { requestedModel: value.requestedModel } : {}), ...(typeof value.raw_response === "string" ? { rawResponse: value.raw_response, rawResponseSha256: createHash("sha256").update(value.raw_response).digest("hex"), rawResponseBytes: Buffer.byteLength(value.raw_response, "utf8") } : {}) };
+    const responseDiagnostics = { ...(value.request_diagnostics ? { modelRequest: value.request_diagnostics } : {}), ...(value.provider ? { provider: value.provider } : {}), ...(value.requestedModel ? { requestedModel: value.requestedModel } : {}), ...(typeof value.raw_response === "string" ? { rawResponse: value.raw_response, rawResponseSha256: createHash("sha256").update(value.raw_response).digest("hex"), rawResponseBytes: Buffer.byteLength(value.raw_response, "utf8"), ...(value.raw_response_truncated ? { rawResponseTruncated: true } : {}) } : {}) };
     throw new NodeRequestError(message, status, value.retry_after_ms ?? headerRetryMs, category, Object.keys(responseDiagnostics).length ? responseDiagnostics : undefined);
   }
   return value;
@@ -72,18 +78,90 @@ async function formRoute<T>(handler: (request: Request) => Promise<Response>, ur
   return value;
 }
 
+function combineSegmentTextChunks(actionId: string, values: unknown[]) {
+  const parts = values.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object" && !Array.isArray(item)));
+  const diagnostics = parts.map((item) => item.request_diagnostics).filter(Boolean);
+  if (!parts.length) throw new Error(`${actionId} returned no usable chunk results.`);
+  if (actionId === "text_features.reverse_query") {
+    const reverseRows = parts.map((item) => item.reverse_query as Record<string, unknown> | undefined).filter((item): item is Record<string, unknown> => Boolean(item));
+    if (reverseRows.length !== parts.length) throw new Error("Reverse Query chunk response is missing its normalized result.");
+    const texts = reverseRows.map((item) => String(item.query_en ?? item.text ?? item.query_ru ?? "").trim()).filter(Boolean);
+    if (texts.length !== reverseRows.length) throw new Error("Reverse Query chunk response contains an empty description.");
+    const allEnglish = reverseRows.every((item) => typeof item.query_en === "string" && item.query_en.trim());
+    const allRussian = reverseRows.every((item) => typeof item.query_ru === "string" && item.query_ru.trim());
+    const text = texts.join(" ");
+    return {
+      ...parts.at(-1),
+      reverse_query: {
+        ...reverseRows[0], text, textSourceField: allEnglish ? "query_en" : "text",
+        ...(allEnglish ? { query_en: texts.join(" ") } : {}),
+        ...(allRussian ? { query_ru: reverseRows.map((item) => String(item.query_ru).trim()).join(" ") } : {}),
+        chunkCount: parts.length,
+      },
+      request_diagnostics: { chunks: diagnostics },
+    };
+  }
+  const en = parts.map((item) => item.description_natural_en).filter((item): item is string => typeof item === "string" && Boolean(item.trim()));
+  const ru = parts.map((item) => item.description_natural_ru).filter((item): item is string => typeof item === "string" && Boolean(item.trim()));
+  if (!en.length && !ru.length) throw new Error("Description chunks returned no non-empty EN or RU description.");
+  return {
+    ...parts.at(-1),
+    ...(en.length ? { description_natural_en: en.join(" ") } : {}),
+    ...(ru.length ? { description_natural_ru: ru.join(" ") } : {}),
+    warnings: [
+      ...parts.flatMap((item) => Array.isArray(item.warnings) ? item.warnings.filter((warning): warning is string => typeof warning === "string") : []),
+      ...(en.length < parts.length ? ["English description is missing from one or more chunks."] : []),
+      ...(ru.length < parts.length ? ["Russian description is missing from one or more chunks."] : []),
+    ],
+    chunkCount: parts.length,
+    request_diagnostics: { chunks: diagnostics },
+  };
+}
+
 export async function executeAutomationAction(stage: StageExecution, context: AutomationAdapterContext): Promise<AutomationAdapterResult> {
   const action = stage.actionId;
   if (action === "flowmusic.export") {
     const plan = inputArtifact(context, "segmentPlan") as FlowmusicInputArtifact | undefined;
     const banks = context.resolvedInputs.banks;
-    if (!plan || !Array.isArray(banks)) throw new Error("flowmusic.export requires one SegmentPlan and two ordered parameter-bank inputs.");
-    const result = buildAutomationFlowmusicTimeline({
-      plan, banks: banks as FlowmusicInputArtifact[],
-      audioName: context.inputs.audioName, audioDurationSeconds: context.inputs.audioDurationSeconds,
-      assetId: context.inputs.assetId, settings: context.settings,
+    if (!plan || !Array.isArray(banks)) throw new Error("flowmusic.export requires one SegmentPlan and its explicitly selected Timeline source banks.");
+    if (context.settings.schemaVersion !== 2) {
+      const legacy = buildAutomationFlowmusicTimeline({ plan, banks: banks as FlowmusicInputArtifact[], audioName: context.inputs.audioName, audioDurationSeconds: context.inputs.audioDurationSeconds, assetId: context.inputs.assetId, settings: context.settings });
+      return { artifacts: [{ kind: "flowmusic-timeline", outputPort: "result", segmentRefs: legacy.segmentRefs, effectiveSettings: context.settings, warnings: ["Schema-valid FlowMusic V1 export artifact; external consumer not connected."], data: legacy.data }] };
+    }
+    const registry = (await loadLLMSettings()).capabilityRegistry;
+    const result = buildAutomationFlowmusicTimelineV2({
+      plan, banks: banks as FlowmusicInputArtifact[], audioName: context.inputs.audioName,
+      audioDurationSeconds: context.inputs.audioDurationSeconds, assetId: context.inputs.assetId,
+      modelIds: { clap: registry.modelSlots.clap.modelId, siglip: registry.modelSlots.siglip2.modelId, qwen: registry.modelSlots.textEmbedding.modelId, gemma: registry.modelSlots.multimodalEmbedding.modelId },
+      settings: context.settings,
     });
-    return { artifacts: [{ kind: "flowmusic-timeline", outputPort: "result", segmentRefs: result.segmentRefs, effectiveSettings: context.settings, warnings: ["Schema-valid FlowMusic export artifact; external consumer not connected."], data: result.data }] };
+    return { artifacts: [
+      { kind: "flowmusic-timeline", outputPort: "result", segmentRefs: result.segmentRefs, effectiveSettings: context.settings, description: result.description as unknown as Record<string, unknown>, warnings: result.description.sourceWarnings, data: result.data },
+      { kind: "flowmusic-timeline", outputPort: "original", segmentRefs: result.segmentRefs, effectiveSettings: context.settings, description: { ...result.description, artifactRole: "immutable-full-original" }, warnings: result.description.sourceWarnings, data: structuredClone(result.data) },
+    ], metrics: { serializedCodePointLength: result.description.serializedCodePointLength, characterLimit: FLOWMUSIC_TIMELINE_CHARACTER_LIMIT, schemaValid: true } };
+  }
+  if (action === "flowmusic.limit") {
+    const input = inputArtifact(context, "input") as FlowArtifact & { artifactId?: string; description?: Record<string, unknown>; segmentRefs?: Array<{ id: string; startSeconds: number; endSeconds: number }> } | undefined;
+    if (!input || input.kind !== "flowmusic-timeline") throw new Error("FLOWMUSIC_LIMIT_INPUT_INVALID: a flowmusic-timeline artifact is required.");
+    const result = limitFlowmusicTimelineV2({ data: input.data as Record<string, unknown>, description: input.description ?? {}, limit: FLOWMUSIC_TIMELINE_CHARACTER_LIMIT });
+    const description = { ...(input.description ?? {}), limiterDiagnostics: result.diagnostics, serializedCodePointLength: result.finalLength, characterLimit: FLOWMUSIC_TIMELINE_CHARACTER_LIMIT };
+    const artifacts = [
+      ...(result.intermediateData ? [{ kind: "flowmusic-timeline", outputPort: "intermediate", data: result.intermediateData, description: { ...description, artifactRole: "first-estimate-intermediate" }, segmentRefs: input.segmentRefs, effectiveSettings: context.settings }] : []),
+      { kind: "flowmusic-timeline", outputPort: "result", data: result.data, description, segmentRefs: input.segmentRefs, effectiveSettings: context.settings },
+    ];
+    return { artifacts, metrics: { ...result.diagnostics, inputArtifactId: input.artifactId ?? null, schemaValid: true } };
+  }
+  if (action === "result.export_files") {
+    const sources = Array.isArray(context.resolvedInputs.sources) ? context.resolvedInputs.sources as ExportSource[] : context.resolvedInputs.sources ? [context.resolvedInputs.sources as ExportSource] : [];
+    const result = buildAutomationResultExports({
+      sources,
+      segmentPlan: inputArtifact(context, "segmentPlan") as ExportSource | undefined,
+      audioName: context.inputs.audioName,
+      audioDurationSeconds: context.inputs.audioDurationSeconds,
+      forceTimeline: context.settings.forceTimeline === true,
+      exactShortText: context.settings.exactShortText === true,
+    });
+    return { artifacts: result.artifacts, metrics: { filesCreated: result.fileCount, exportWarnings: result.warningCount } };
   }
   if (action === "data.filter") {
     const input = inputArtifact(context, "input") as FlowArtifact & { artifactId?: string; inputRefs?: string[]; bankId?: string; modality?: string; pass?: string } | undefined;
@@ -149,7 +227,7 @@ export async function executeAutomationAction(stage: StageExecution, context: Au
   }
   if (action === "flow.if" || action === "flow.router") {
     const input = inputArtifact(context, "input") as FlowArtifact & { artifactId?: string; bankId?: string; modality?: string; pass?: string } | undefined;
-    if (!input || input.kind !== "parameter-bank") throw new Error(`${action} requires a parameter-bank input.`);
+    if (!input || (action === "flow.if" ? !["parameter-bank", "flowmusic-timeline"].includes(input.kind) : input.kind !== "parameter-bank")) throw new Error(`${action} requires a compatible typed input.`);
     const bindings = { input };
     let routes: string[];
     let trace: unknown;
@@ -173,9 +251,11 @@ export async function executeAutomationAction(stage: StageExecution, context: Au
       if (new Set([...knownRoutes, String(context.settings.fallbackRoute)]).size !== knownRoutes.size + 1) throw new Error("FLOW_ROUTER_ROUTE_DUPLICATE: fallback and rule routes must be unique.");
       if (routes.some((route) => !stage.outputDefinitions.some((output) => output.port === route && output.kind === input.kind))) throw new Error("FLOW_ROUTER_OUTPUT_UNDECLARED: selected route has no matching typed output definition.");
     }
+    const outputs = stage.outputDefinitions.filter((output) => output.port === routes[0]);
+    if (!outputs.some((output) => output.kind === input.kind)) throw new Error(`${action.toUpperCase()}_OUTPUT_UNDECLARED: selected output must preserve ${input.kind}.`);
     const inputRefs = [String(input.artifactId ?? "")].filter(Boolean);
     return { artifacts: [
-      { kind: input.kind, outputPort: routes[0]!, bankId: input.bankId, modality: input.modality, pass: input.pass, data: input.data },
+      { kind: input.kind, outputPort: routes[0]!, bankId: input.bankId, modality: input.modality, pass: input.pass, description: input.description, segmentRefs: (input as FlowArtifact & { segmentRefs?: Array<{ id: string; startSeconds: number; endSeconds: number }> }).segmentRefs, data: input.data },
       { kind: "decision", outputPort: "decision", data: { schema: "am2_flow_decision_v1", actionId: action, decision: routes.join(","), matched: routes, usedFallback, conditionTrace: trace, inputRefs } },
     ], metrics: { routes, usedFallback } };
   }
@@ -326,10 +406,11 @@ export async function executeAutomationAction(stage: StageExecution, context: Au
       metrics: { operation: result.operation, total: result.parameters.length, inputCount: 2 },
     };
   }
-  const briefInput = context.resolvedInputs.brief as { data?: unknown } | undefined;
+  const briefInput = context.resolvedInputs.brief as { data?: unknown } | string | undefined;
   const brief = resolveAutomationBrief({
     externalBrief: context.inputs.brief,
-    boundBriefData: briefInput?.data,
+    // External bindings resolve to their raw string, while stage bindings resolve to artifacts.
+    boundBriefData: typeof briefInput === "string" ? briefInput : briefInput?.data,
     hasBriefBinding: stage.inputBindings.some((binding) => binding.name === "brief" && binding.port !== "order"),
   });
   const topK = Math.max(1, Math.min(100, Number(context.settings.topK ?? context.inputs.workspaceSnapshot?.topK ?? 50)));
@@ -524,6 +605,13 @@ export async function executeAutomationAction(stage: StageExecution, context: Au
 
   if (action === "audio.gemma.awtd" || action === "audio.gemma.resolved") {
     if (!asset || !range) throw new Error("Gemma audio needs saved session audio and a bounded range.");
+    const gemmaAudioSettings = {
+      topK,
+      chunkSeconds: Number(context.settings.chunkSeconds),
+      overlapSeconds: Number(context.settings.overlapSeconds),
+    };
+    const settingsError = validateGemmaAudioSettings(gemmaAudioSettings);
+    if (settingsError) throw new Error(`The resolved Automation plan has invalid Gemma audio settings: ${settingsError}`);
     let values: ActiveParameter[];
     let completed: Record<string, unknown> = {};
     const identityArtifact = action === "audio.gemma.resolved"
@@ -543,7 +631,7 @@ export async function executeAutomationAction(stage: StageExecution, context: Au
         await context.onProgress({ phase: "segment", current: index + 1, total: nodes.length, segmentId: node.id, source: "session_asset" });
         const form = new FormData();
         form.set("modality", "audio"); form.set("audio", new File([asset.bytes], asset.asset.originalFilename || "audio.bin", { type: asset.asset.mimeType || "application/octet-stream" }));
-        form.set("top_k", String(topK)); form.set("chunk_seconds", "20"); form.set("range_start", String(node.startSeconds)); form.set("range_duration", String(node.endSeconds - node.startSeconds)); form.set("domain_layers", JSON.stringify(context.inputs.workspaceSnapshot?.domainLayers ?? []));
+        form.set("top_k", String(gemmaAudioSettings.topK)); form.set("chunk_seconds", String(gemmaAudioSettings.chunkSeconds)); form.set("overlap_seconds", String(gemmaAudioSettings.overlapSeconds)); form.set("range_start", String(node.startSeconds)); form.set("range_duration", String(node.endSeconds - node.startSeconds)); form.set("domain_layers", JSON.stringify(context.inputs.workspaceSnapshot?.domainLayers ?? []));
         if (candidateNames) form.set("candidate_names", JSON.stringify(candidateNames));
         form.set("run_id", context.runId); form.set("stage_id", context.stageId); form.set("attempt_id", context.attemptId); form.set("window_id", node.id);
         try {
@@ -613,18 +701,24 @@ export async function executeAutomationAction(stage: StageExecution, context: Au
     return { artifacts: [{ kind: "brief", data: { text, source: "crystal", crystalId } }] };
   }
   if (action === "result.bundle") {
-    type BundleSource = { artifactId?: string; actionId?: string; kind?: string; bankId?: string; pass?: string; validity?: string; modelBinding?: Record<string, unknown> };
+    type BundleSource = { artifactId?: string; actionId?: string; kind?: string; bankId?: string; pass?: string; validity?: string; modelBinding?: Record<string, unknown>; description?: Record<string, unknown>; data?: Record<string, unknown> };
     const collect = (value: unknown): BundleSource[] => (Array.isArray(value) ? value : value ? [value] : [])
       .filter((item): item is BundleSource => Boolean(item && typeof item === "object" && typeof (item as BundleSource).artifactId === "string"));
-    const sources = [...collect(context.resolvedInputs.source), ...collect(context.resolvedInputs.description)];
+    const sources = [...collect(context.resolvedInputs.source), ...collect(context.resolvedInputs.description), ...collect(context.resolvedInputs.export)];
+    const parameterValueDiagnostics = sources.flatMap((source) => {
+      const diagnostics = source.description?.parameterValueDiagnostics;
+      return diagnostics ? [{ actionId: source.actionId ?? null, artifactId: source.artifactId ?? null, diagnostics }] : [];
+    });
+    const partialSources = sources.filter((source) => source.validity === "partial");
     return { artifacts: [{
       kind: "run-bundle",
-      validity: sources.length ? "valid" : "partial",
-      warnings: sources.length ? [] : ["No supported source artifacts were bound to the run bundle."],
+      validity: sources.length ? partialSources.length ? "partial" : "valid" : "partial",
+      warnings: sources.length ? partialSources.map((source) => `${source.actionId ?? "source"} artifact ${source.artifactId ?? "(unidentified)"} is partial.`) : ["No supported source artifacts were bound to the run bundle."],
+      description: { parameterValueDiagnostics },
       data: {
         schema: "automation_run_bundle_v1",
         summary: `Bundle of ${sources.length} source artifact(s)`,
-        artifacts: sources.map(({ artifactId, actionId, kind, bankId, pass, validity, modelBinding }) => ({ artifactId, actionId, kind, bankId, pass, validity, modelBinding })),
+        artifacts: sources.map(({ artifactId, actionId, kind, bankId, pass, validity, modelBinding, description, data }) => ({ artifactId, actionId, kind, bankId, pass, validity, modelBinding, ...(description?.parameterValueDiagnostics ? { parameterValueDiagnostics: description.parameterValueDiagnostics } : {}), ...(typeof data?.fileName === "string" ? { fileName: data.fileName } : {}) })),
       },
     }] };
   }
@@ -852,14 +946,30 @@ export async function executeAutomationAction(stage: StageExecution, context: Au
     if (snapshot && typeof snapshot === "object" && (snapshot as { schema?: unknown }).schema === "am_stage_segment_features_v1" && Array.isArray((snapshot as { segments?: unknown }).segments)) {
       const sourceSegments = (snapshot as { segments: Array<{ id: string; startSeconds: number; endSeconds: number; snapshot: unknown }> }).segments;
       const sampleLimit = Number(context.settings.textLlmSampleLimit);
+      const segmentTextModelAction = action === "text_features.reverse_query" || action === "text_features.describe_llm";
+      const activeTextModel = segmentTextModelAction ? await loadProviderForModelListing() : null;
+      const outputTokenBudget = action === "text_features.reverse_query" ? Math.max(1024, activeTextModel?.settings.maxTokens ?? 1024) : 600;
+      const textRequestBudget = activeTextModel ? await getTextRequestBudget({ providerId: activeTextModel.provider.id, provider: activeTextModel.provider, settings: activeTextModel.settings, outputTokens: outputTokenBudget, signal: context.signal }) : null;
       const result = await executeSegmentTextNodes({
         actionId: action,
         segments: sourceSegments,
         sampleLimit: action === "text_features.compare_rankings" ? sourceSegments.length : Number.isFinite(sampleLimit) && sampleLimit > 0 ? sampleLimit : sourceSegments.length,
         priorCheckpoints: context.priorNodeCheckpoints,
         inputArtifactId: (inputArtifact(context, "snapshot") as { artifactId?: string } | undefined)?.artifactId ?? null,
-        promptRouteVersion: action === "text_features.reverse_query" ? REVERSE_QUERY_PROMPT_VERSION : action === "text_features.describe_llm" ? "segment-description-v1" : "feature-ranking-v1",
+        promptRouteVersion: action === "text_features.reverse_query" ? "reverse-query-v4-compact" : action === "text_features.describe_llm" ? "segment-description-v2-compact" : "feature-ranking-v1",
         payloadFor: (segment) => ({ snapshot: segment.snapshot, brief }),
+        ...(segmentTextModelAction && textRequestBudget ? {
+          payloadChunksFor: (segment: typeof sourceSegments[number]) => splitSegmentTextSnapshot(
+            compactSegmentTextSnapshot(segment.snapshot as ParamToTextSnapshot, segment),
+            textRequestBudget.maximumPayloadCharacters,
+          ).map((part, partIndex) => ({
+            id: `chunk-${partIndex + 1}`,
+            payload: { snapshot: part, ...(action === "text_features.reverse_query" && brief.trim() ? { brief: brief.slice(0, 1200) } : {}) },
+          })),
+          combineChunkResults: (_segment: typeof sourceSegments[number], parts: unknown[]) => combineSegmentTextChunks(action, parts),
+          outputTokenBudget,
+          retryMode: "transient_http_once" as const,
+        } : {}),
         request: (_segment, payload, signal) => jsonRoute<unknown>(handler, `/api/am-stage/param-to-text/${action.endsWith("compare_rankings") ? "rank" : action.endsWith("describe_llm") ? "describe" : "reverse-query"}`, payload, signal),
         signal: context.signal,
         persist: context.persistNodeCheckpoint,
@@ -881,8 +991,7 @@ export async function executeAutomationAction(stage: StageExecution, context: Au
     const fragmentInputs = buildSelectedSegmentBriefInputs(segmentPlan ?? [], sources, assembly.sources);
     if (!fragmentInputs.length && !draft) throw new Error("The selected Brief sources contain no usable segment evidence or saved track description.");
     if (!draft && !fragmentInputs.some((item) => Object.values(item.sources.status).some((status) => status === "available"))) throw new Error("The selected sources have no completed evidence for any node. Brief synthesis was not called.");
-    const prompt = buildSelectedSegmentBriefPrompt(fragmentInputs, draft);
-    const system = "Synthesize the explicitly selected, ordered audio-fragment evidence into one concise English track Brief. Use only supplied sources, preserve meaningful changes over time, and do not invent unsupported genre, instruments, mood or production details. Do not mention parameters, software or absent evidence. Return plain text only.";
+    const system = "You are an audio-description editor. Return only one concise English paragraph of no more than 60 words, wrapped exactly once in <brief> and </brief>. Use only explicitly selected evidence and preserve meaningful changes over time. Do not invent unsupported details or mention parameter names, software, or absent evidence. Never reveal reasoning, analysis, scratchpad, plans, steps, or meta-commentary. Do not add a preamble, heading, quotation marks, Markdown, or JSON outside the required tags.";
     const { provider, settings } = await loadProviderForModelListing(assembly.executor === "freellmapi" ? "freellmapi" : "ollama");
     let requestedModel: string;
     let contextLimit: number;
@@ -903,49 +1012,83 @@ export async function executeAutomationAction(stage: StageExecution, context: Au
       contextLimit = typeof declared === "number" ? Math.min(4096, declared) : 4096;
       contextBasis = typeof declared === "number" ? `model metadata ${declared} tokens; conservatively capped at 4096 because runtime num_ctx is not explicitly set` : "conservative 4096-token estimate; local model context metadata was unavailable";
     }
-      const inputChars = system.length + prompt.length;
-    const estimatedInputTokens = Math.ceil(inputChars / 4);
-    const requestedOutputTokens = Math.max(512, Math.min(2048, settings.maxTokens));
-    if (estimatedInputTokens + requestedOutputTokens > contextLimit) throw new Error(`Brief input is too large for the selected executor estimate (${estimatedInputTokens} input + ${requestedOutputTokens} output tokens; budget ${contextLimit}; ${contextBasis}). Reduce selected sources or node count and preview again. No text was truncated.`);
-    await context.onProgress({ phase: "brief_preflight", inputCharacters: inputChars, estimatedInputTokens, requestedOutputTokens, contextBudgetTokens: contextLimit, contextBasis, selectedNodes: fragmentInputs.map((item) => item.id), selectedSources: assembly.sources });
-    const nodeKey = "brief.combine_segment_texts:brief";
-    const inputFingerprint = createHash("sha256").update(JSON.stringify({ prompt, system, promptRouteVersion: "brief-assembly-v1", executor: assembly.executor, requestedModel })).digest("hex");
-    const previous = context.priorNodeCheckpoints.find((item) => item.nodeKey === nodeKey && item.inputFingerprint === inputFingerprint);
-    let result = previous?.status === "succeeded" ? previous.result as Awaited<ReturnType<typeof provider.chat>> : null;
-    if (!result) {
-      assertProviderRequestMayStart(previous);
-      let latestAttempt = Math.max(0, Number(previous?.attemptsUsed ?? 0));
-      const priorElapsed = Math.max(0, Number(previous?.elapsedMs ?? 0));
-      if (latestAttempt >= 4 || priorElapsed >= 180_000) throw new NodeRequestError("Brief synthesis node exhausted its persisted retry budget.", undefined, undefined, "invalid");
-      const nodeStartedAt = Date.now();
-      const requestDiagnostics = { nodeId: "brief", inputArtifactIds: sources.map((item) => (item as { artifactId?: string }).artifactId).filter((id): id is string => Boolean(id)), promptRouteVersion: "brief-assembly-v1", provider: provider.id, requestedModel, replayPolicy: "at_most_once", payloadSha256: createHash("sha256").update(JSON.stringify({ system, prompt })).digest("hex"), payloadBytes: Buffer.byteLength(JSON.stringify({ system, prompt }), "utf8"), credentialsPersisted: false };
-      const persist = (patch: Record<string, unknown>) => context.persistNodeCheckpoint({ schema: "automation_node_checkpoint_v1", nodeKey, segmentId: "brief", inputFingerprint, requestDiagnostics, ...previous, ...patch, elapsedMs: priorElapsed + Date.now() - nodeStartedAt });
-      const messages = [{ role: "system" as const, content: system }, { role: "user" as const, content: prompt }];
-      try {
-        result = await withNodeRetries(async (signal) => {
+    const requestedOutputTokens = Math.min(256, Math.max(128, settings.maxTokens));
+    const maximumPromptCharacters = Math.floor((contextLimit - requestedOutputTokens) * 4) - system.length - 512;
+    const promptChunks = (segments: typeof fragmentInputs, trackDraft?: typeof draft) => packBriefPromptChunks({ segments, maximumPromptCharacters, trackDraft });
+    let synthesisChunks = promptChunks(fragmentInputs, draft);
+    const assemblyRequests: Array<Record<string, unknown>> = [];
+    let synthesisLevel = 0;
+    let result: Awaited<ReturnType<typeof provider.chat>> | null = null;
+    while (true) {
+      const levelResults: Array<{ id: string; startSeconds: number; endSeconds: number; text: string; response: Awaited<ReturnType<typeof provider.chat>> }> = [];
+      for (const chunk of synthesisChunks) {
+        const prompt = chunk.prompt;
+        const inputChars = system.length + prompt.length;
+        const estimatedInputTokens = Math.ceil(inputChars / 4);
+        if (estimatedInputTokens + requestedOutputTokens > contextLimit) throw new Error(`Brief chunk ${chunk.index} exceeds the selected executor estimate (${estimatedInputTokens} input + ${requestedOutputTokens} output tokens; budget ${contextLimit}; ${contextBasis}). No text was truncated.`);
+        const nodeKey = `brief.combine_segment_texts:level-${synthesisLevel}:chunk-${chunk.index}`;
+        const inputFingerprint = createHash("sha256").update(JSON.stringify({ prompt, system, promptRouteVersion: "brief-assembly-v3-clean-output", executor: assembly.executor, requestedModel })).digest("hex");
+        const previous = context.priorNodeCheckpoints.filter((item) => item.nodeKey === nodeKey && item.inputFingerprint === inputFingerprint).at(-1);
+        let chunkResult = previous?.status === "succeeded" ? previous.result as Awaited<ReturnType<typeof provider.chat>> : null;
+        const explicitRetry = previous?.explicitRetryCycle === true;
+        const attemptsBeforeCycle = Math.max(0, Number(previous?.attemptsUsed ?? 0));
+        let latestAttempt = explicitRetry ? Math.max(0, Number(previous?.cycleAttemptsUsed ?? 0)) : attemptsBeforeCycle;
+        const priorElapsed = explicitRetry ? Math.max(0, Number(previous?.cycleElapsedMs ?? 0)) : Math.max(0, Number(previous?.elapsedMs ?? 0));
+        const retryLimit = explicitRetry ? Math.max(1, Math.min(5, Number(previous?.explicitRetryLimit ?? 1))) : 1;
+        const retryMode = explicitRetry ? "repeatable" as const : "at_most_once" as const;
+        const requestDiagnostics = { nodeId: nodeKey, synthesisLevel, chunkId: `${chunk.index}/${synthesisChunks.length}`, segmentIds: chunk.segments.map((item) => item.id), inputArtifactIds: sources.map((item) => (item as { artifactId?: string }).artifactId).filter((id): id is string => Boolean(id)), promptRouteVersion: "brief-assembly-v3-clean-output", provider: provider.id, requestedModel, replayPolicy: retryMode, explicitRetryLimit: retryLimit, inputCharacters: inputChars, estimatedInputTokens, tokenEstimateMethod: "characters-divided-by-four", outputTokenBudget: requestedOutputTokens, contextBudgetTokens: contextLimit, contextBasis, payloadSha256: createHash("sha256").update(JSON.stringify({ system, prompt })).digest("hex"), payloadBytes: Buffer.byteLength(JSON.stringify({ system, prompt }), "utf8"), formatRepairUsed: false, credentialsPersisted: false };
+        if (!chunkResult) {
+          if (!explicitRetry) assertProviderRequestMayStart(previous);
+          if (latestAttempt >= retryLimit || priorElapsed >= 180_000) throw new NodeRequestError("Brief synthesis request already started or exhausted its persisted budget; automatic replay is blocked.", undefined, undefined, "invalid");
+          const nodeStartedAt = Date.now();
+          const persist = (patch: Record<string, unknown>) => context.persistNodeCheckpoint({ ...previous, schema: "automation_node_checkpoint_v1", nodeKey, segmentId: `brief-${synthesisLevel}-${chunk.index}`, inputFingerprint, requestDiagnostics, ...patch, elapsedMs: priorElapsed + Date.now() - nodeStartedAt, cycleElapsedMs: priorElapsed + Date.now() - nodeStartedAt });
           try {
-            const response = await provider.chat(messages, { model: requestedModel, temperature: 0.2, topP: 0.8, maxTokens: requestedOutputTokens, signal });
-            if (!response.text.trim()) throw new NodeRequestError(`${response.provider} returned an empty assembled Brief.`, undefined, undefined, "format");
-            return response;
-          } catch (error) { throw providerFailure(error); }
-        }, {
-          signal: context.signal, maxAttempts: 4, initialAttempts: latestAttempt, initialElapsedMs: priorElapsed, maxElapsedMs: 180_000, perAttemptTimeoutMs: 60_000,
-          retryMode: "at_most_once",
-          onAttempt: async (attempt) => { latestAttempt = attempt; await persist({ status: "request_started", attemptsUsed: attempt }); await context.onProgress({ phase: "brief_synthesis", nodeId: "brief", attempt, retryLimit: 1 }); },
-          onRetry: async ({ nextAttempt, waitMs, message }) => { await persist({ status: "retrying", attemptsUsed: nextAttempt - 1, lastError: message, waitMs }); await context.onProgress({ phase: "retry_wait", nodeId: "brief", attempt: nextAttempt, retryLimit: 4, waitMs, lastError: message }); },
-        });
-        await persist({ status: "succeeded", attemptsUsed: latestAttempt, result, lastError: null, waitMs: null });
-      } catch (error) {
-        const outcomeUnknown = error instanceof NodeOutcomeUnknownError || context.signal.aborted && latestAttempt > 0;
-        await persist({ status: outcomeUnknown ? "outcome_unknown" : context.signal.aborted ? "stopped" : "failed", attemptsUsed: latestAttempt, lastError: error instanceof Error ? error.message : String(error) });
-        throw error;
+            chunkResult = await withNodeRetries(async (signal) => {
+              try {
+                const response = await provider.chat([{ role: "system", content: system }, { role: "user", content: prompt }], { model: requestedModel, temperature: 0.2, topP: 0.8, maxTokens: requestedOutputTokens, signal });
+                const cleanText = extractCleanBriefResponse(response.text);
+                if (cleanText) return { ...response, text: cleanText };
+                requestDiagnostics.formatRepairUsed = true;
+                const repairSystem = `${system} The previous output format was rejected. Repeat the evidence-based Brief and ensure that the text inside the tags is only the final paragraph.`;
+                const repaired = await provider.chat([{ role: "system", content: repairSystem }, { role: "user", content: prompt }], { model: requestedModel, temperature: 0.1, topP: 0.8, maxTokens: requestedOutputTokens, signal });
+                const repairedText = extractCleanBriefResponse(repaired.text);
+                if (!repairedText) throw new NodeRequestError(`${repaired.provider} did not return a clean final Brief after one format correction; model reasoning was withheld from the artifact.`, undefined, undefined, "format");
+                return { ...repaired, text: repairedText };
+              } catch (error) { throw providerFailure(error); }
+            }, {
+              signal: context.signal, maxAttempts: retryLimit, initialAttempts: latestAttempt, initialElapsedMs: priorElapsed, maxElapsedMs: explicitRetry ? 360_000 : 180_000, perAttemptTimeoutMs: 60_000, retryMode,
+              onAttempt: async (attempt) => { latestAttempt = attempt; await persist({ status: "request_started", explicitRetryCycle: false, attemptsUsed: attemptsBeforeCycle + attempt, cycleAttemptsUsed: attempt }); await context.onProgress({ phase: "brief_synthesis", nodeId: nodeKey, synthesisLevel, chunkId: `${chunk.index}/${synthesisChunks.length}`, attempt, retryLimit }); },
+            });
+            await persist({ status: "succeeded", attemptsUsed: attemptsBeforeCycle + latestAttempt, cycleAttemptsUsed: latestAttempt, result: chunkResult, lastError: null, waitMs: null });
+          } catch (error) {
+            const outcomeUnknown = error instanceof NodeOutcomeUnknownError || context.signal.aborted && latestAttempt > 0;
+            await persist({ status: outcomeUnknown ? "outcome_unknown" : context.signal.aborted ? "stopped" : "failed", attemptsUsed: attemptsBeforeCycle + latestAttempt, cycleAttemptsUsed: latestAttempt, lastError: error instanceof Error ? error.message : String(error) });
+            throw error;
+          }
+        }
+        const text = chunkResult.text.trim();
+        if (!text) throw new Error(`${chunkResult.provider} returned an empty assembled Brief.`);
+        assemblyRequests.push({ ...requestDiagnostics, ...(chunkResult.usage ? { usage: chunkResult.usage } : {}) });
+        const first = chunk.segments[0];
+        const last = chunk.segments.at(-1);
+        levelResults.push({ id: first && last ? `summary-${first.id}-${last.id}` : `summary-track-draft-${synthesisLevel}`, startSeconds: first?.startSeconds ?? 0, endSeconds: last?.endSeconds ?? 0, text, response: chunkResult });
+        result = chunkResult;
       }
+      if (synthesisChunks.length === 1) break;
+      synthesisLevel += 1;
+      if (synthesisLevel > 8) throw new Error("Brief synthesis required more than eight ordered reduction levels; no source evidence was dropped.");
+      const summaries = levelResults.map((item) => ({ id: item.id, startSeconds: item.startSeconds, endSeconds: item.endSeconds, sources: { reverseQuery: item.text, reverseQueryLanguage: "en" as const, status: { reverseQuery: "available" as const, interpretation: "unavailable" as const, textFeatures: "unavailable" as const, gapDescriptions: "unavailable" as const } } }));
+      synthesisChunks = promptChunks(summaries);
+      if (!result) throw new Error("Brief synthesis produced no chunk result.");
     }
+    if (!result) throw new Error("Brief synthesis produced no result.");
+    const inputChars = assemblyRequests.reduce((max, request) => Math.max(max, Number(request.inputCharacters ?? 0)), 0);
+    const estimatedInputTokens = Math.ceil(inputChars / 4);
     const text = result.text.trim();
     if (!text) throw new Error(`${result.provider} returned an empty assembled Brief.`);
     const nodesWithSelectedEvidence = fragmentInputs.filter((item) => Object.values(item.sources.status).some((status) => status === "available")).map((item) => item.id);
     const nodesWithoutSelectedEvidence = fragmentInputs.filter((item) => !Object.values(item.sources.status).some((status) => status === "available")).map((item) => item.id);
-    return { artifacts: [{ kind: "brief", modality: "text", segmentRefs: segmentPlan, modelBinding: { provider: result.provider, model: result.model, requestedModel: result.requestedModel, executorSelection: assembly.executor }, effectiveSettings: { selectedSources: assembly.sources, nodesWithSelectedEvidence, nodesWithoutSelectedEvidence, inputCharacters: inputChars, estimatedInputTokens, contextBudgetTokens: contextLimit, contextBasis }, data: { text, source: "audio-segment-aggregation", provider: result.provider, model: result.model, requestedModel: result.requestedModel, executorSelection: assembly.executor, selectedSources: assembly.sources, selectedTrackDraft: draft ? { sessionId: draft.sessionId, language: draft.language, snapshotUpdatedAt: draft.snapshotUpdatedAt, text: draft.text } : null, segmentInputs: fragmentInputs, segmentIds: fragmentInputs.map((item) => item.id), nodesWithSelectedEvidence, nodesWithoutSelectedEvidence, totalSegmentCount: segmentPlan?.length ?? 0 } }] };
+    return { artifacts: [{ kind: "brief", modality: "text", segmentRefs: segmentPlan, modelBinding: { provider: result.provider, model: result.model, requestedModel: result.requestedModel, executorSelection: assembly.executor }, effectiveSettings: { selectedSources: assembly.sources, nodesWithSelectedEvidence, nodesWithoutSelectedEvidence, inputCharacters: inputChars, estimatedInputTokens, contextBudgetTokens: contextLimit, contextBasis, synthesisLevels: synthesisLevel + 1, synthesisRequestCount: assemblyRequests.length }, data: { text, source: "audio-segment-aggregation", provider: result.provider, model: result.model, requestedModel: result.requestedModel, executorSelection: assembly.executor, selectedSources: assembly.sources, selectedTrackDraft: draft ? { sessionId: draft.sessionId, language: draft.language, snapshotUpdatedAt: draft.snapshotUpdatedAt, text: draft.text } : null, segmentInputs: fragmentInputs, segmentIds: fragmentInputs.map((item) => item.id), nodesWithSelectedEvidence, nodesWithoutSelectedEvidence, totalSegmentCount: segmentPlan?.length ?? 0, synthesisDiagnostics: assemblyRequests } }] };
   }
   if (action === "stage2.client") {
     const sourceArtifacts = Object.entries(context.resolvedInputs)

@@ -131,7 +131,7 @@ describe("R scenario editor contract", () => {
 
     const reordered = moveDraftStage(independentStages, independentStages[1]!.stageId, 1);
     expect(reordered?.map((stage) => stage.stageId)).toEqual([
-      originalIds[0], originalIds[2], originalIds[1], originalIds[3],
+      originalIds[0], originalIds[2], originalIds[1], originalIds[3], originalIds[4],
     ]);
     expect(reordered?.map((stage) => stage.inputBindings.filter((binding) => binding.port !== "order")))
       .toEqual(originalBindings.map((bindings) => bindings.filter((binding) => binding.port !== "order")));
@@ -171,12 +171,13 @@ describe("R scenario editor contract", () => {
 
   it("clones four stable node IDs and preserves the real branch and merge bindings", () => {
     const stages = cloneStagesForScenarioEditor(R.stages, "copy-1");
-    expect(stages).toHaveLength(4);
+    expect(stages).toHaveLength(5);
     expect(stages.map((stage) => stage.stageId)).toEqual([
       "copy-1:01:brief-from_template",
       "copy-1:02:text-qwen-resolved",
       "copy-1:03:text-gemma-awtd",
       "copy-1:04:data-merge",
+      "copy-1:final:result-export-files",
     ]);
     expect(stages[1].inputBindings.find((binding) => binding.name === "brief")?.from).toBe(`stage:${stages[0].stageId}`);
     expect(stages[2].inputBindings.find((binding) => binding.name === "brief")?.from).toBe(`stage:${stages[0].stageId}`);
@@ -285,6 +286,18 @@ describe("H two-Brief assembly scenario contract", () => {
     expect(qwen!.inputBindings.find((binding) => binding.name === "brief")?.from).toBe(`stage:${assembly!.stageId}`);
   });
 
+  it("accepts an external user Brief as one ordered assembly part when the scenario accepts audio + Brief input", () => {
+    const joint = structuredClone(H);
+    joint.acceptedInputs = ["audio_and_brief"];
+    const assembly = joint.stages.find((stage) => stage.actionId === "text.assemble")!;
+    const audioBrief = joint.stages.find((stage) => stage.actionId === "brief.from_crystal")!;
+    audioBrief.actionId = "brief.combine_segment_texts";
+    audioBrief.title = "Audio-derived Brief";
+    const orderBinding = assembly.inputBindings.find((binding) => binding.port === "order")!;
+    assembly.inputBindings = [orderBinding, { name: "parts", from: "external:brief" }, { name: "parts", from: `stage:${audioBrief.stageId}`, port: "result" }];
+    expect(validateUserScenarioDefinition(joint)).toEqual([]);
+  });
+
   it("keeps AM2 H text-merge semantics as a distinct definition", () => {
     expect(validateUserScenarioDefinition(H_MERGE)).toEqual([]);
     expect(H_MERGE.id).not.toBe(H.id);
@@ -302,7 +315,7 @@ describe("H two-Brief assembly scenario contract", () => {
 describe("E Qwen re-apply scenario contract", () => {
   it("describes the existing explicit Stage Apply path without adding an operator", () => {
     expect(validateUserScenarioDefinition(E)).toEqual([]);
-    expect(E.stages.map((stage) => stage.actionId)).toEqual(["brief.from_template", "text.qwen.resolved"]);
+    expect(E.stages.map((stage) => stage.actionId)).toEqual(["brief.from_template", "text.qwen.resolved", "result.export_files"]);
     expect(E.preparationPolicies.stageApply).toBe("existing-qwen3-bank-add-missing");
     expect(E.stages[1]!.inputBindings.find((binding) => binding.name === "brief")?.from).toBe(`stage:${E.stages[0]!.stageId}`);
     expect(E.description).toContain("manual value edit and a deletion");
