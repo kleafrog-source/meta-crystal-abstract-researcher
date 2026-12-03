@@ -10,7 +10,7 @@ import { readGenesisLibrary } from "@/lib/combinatorial-genesis/library";
 import { withCatalogueFileLock } from "@/lib/combinatorial-genesis/catalogue-persistence";
 import { getV3SnapshotIdentity } from "@/lib/rag-v3/snapshot";
 import { acquireEmbeddingModelSlot, getEmbeddingModelSlot, releaseEmbeddingModelSlot } from "@/lib/model-slot";
-import { getConfiguredTextIndexModel, getEncoderArtifactDirectory, getTextIndexDirectory, selectionBundleDatasetIdentityMatches } from "@/lib/rag-v3/composite-index";
+import { getConfiguredTextIndexModel, getEncoderArtifactDirectory, getTextIndexDirectory, getValueSelectionBundle, selectionBundleDatasetIdentityMatches } from "@/lib/rag-v3/composite-index";
 import { ensureOllamaModelAvailable, prepareGpuForEmbeddingModel } from "@/lib/ollama-memory";
 import { assertRuntimeCorpusCurrent, loadRuntimeAtomIndexFromDirectory } from "@/lib/combinatorial-genesis/runtime-index";
 import { resolveRuntimeAtomIndexDirectory } from "@/lib/combinatorial-genesis/runtime-index-path";
@@ -72,6 +72,17 @@ export interface ArtifactStatus {
   preparation_fingerprint: string | null;
   snapshot_file_fingerprint: string | null;
   missing_dependencies: string[];
+}
+
+export function deriveArtifactRuntimeIndicators(input: {
+  sourceChanged: boolean;
+  runtimeCompatible: boolean;
+  vectorsReady: boolean;
+}): Pick<ArtifactStatus, "runtime_in_use" | "source_freshness"> {
+  return {
+    runtime_in_use: input.runtimeCompatible && input.vectorsReady,
+    source_freshness: input.sourceChanged ? "stale" : "current",
+  };
 }
 
 
@@ -642,10 +653,13 @@ export async function buildQwenCandidateArtifacts(input: {
   return path.relative(input.dataRoot ?? DATA_ROOT, bundleRoot).split(path.sep).join("/");
 }
 
-async function loadPinnedCandidate(candidateId: string) {
+async function loadPinnedCandidate(candidateId: string, dataRoot = DATA_ROOT) {
   if (!/^[a-zA-Z0-9_-]+$/.test(candidateId)) throw new Error("Invalid candidate identifier.");
-  const maintenanceRoot = path.resolve(DATA_ROOT, "maintenance");
-  const candidateRoot = path.resolve(maintenanceRoot, candidateId);
+  const found = await findCorpusCandidate(candidateId, dataRoot);
+  if (!found) throw new Error(`Saved corpus candidate ${candidateId} was not found in maintenance storage.`);
+  if (found.record.candidate_id !== candidateId) throw new Error(`Resolved candidate metadata does not match ${candidateId}.`);
+  const maintenanceRoot = path.resolve(dataRoot, "maintenance");
+  const candidateRoot = path.resolve(found.root);
   if (!candidateRoot.startsWith(maintenanceRoot + path.sep)) throw new Error("Candidate path escapes maintenance storage.");
   const snapshotPath = path.join(candidateRoot, "effective-live-snapshot.json");
   const sourceStatus = await readJson(path.join(candidateRoot, "source-status.json"));
@@ -1530,6 +1544,7 @@ async function validateGemmaCandidateBundle(candidate: { root: string; record: R
   if (!bundleRoot.startsWith(maintenanceRoot)) throw new Error("Gemma bundle path is outside the candidate maintenance area.");
   const manifest = await readJson(path.join(bundleRoot, "bundle-manifest.json"));
   if (!manifest || manifest.status !== "complete" || manifest.encoder !== "embeddinggemma2"
+    || manifest.candidate_id !== candidate.record.candidate_id
     || manifest.source_revision !== currentSource.revision || manifest.source_snapshot_content_sha256 !== currentSource.contentSha256
     || manifest.excluded_sha256 !== currentSource.registrySha256 || Number(manifest.source_parameter_count) !== currentSource.parameters.length
     || typeof manifest.model !== "string" || !Array.isArray(manifest.files)) {
@@ -1735,7 +1750,7 @@ export async function resolveFrozenCandidateVersion(frozenRoot: string, sourceRe
   return candidates[0]!;
 }
 
-async function findCorpusCandidate(candidateRef: string, dataRoot: string = DATA_ROOT): Promise<{ root: string; record: Record<string, unknown> } | null> {
+export async function findCorpusCandidate(candidateRef: string, dataRoot: string = DATA_ROOT): Promise<{ root: string; record: Record<string, unknown> } | null> {
   const maintenance = path.join(dataRoot, "maintenance");
   const matches: Array<{ root: string; entryName: string; record: Record<string, unknown> }> = [];
   for (const entry of await fs.readdir(maintenance, { withFileTypes: true }).catch(() => [])) {
@@ -1745,22 +1760,24 @@ async function findCorpusCandidate(candidateRef: string, dataRoot: string = DATA
     if (record) matches.push({ root, entryName: entry.name, record });
     else if (entry.name === candidateRef) matches.push({ root, entryName: entry.name, record: { candidate_id: entry.name } });
   }
-  const exact = matches.find(({ entryName, record }) => record.candidate_id === candidateRef || entryName === candidateRef);
+  const exactMatches = matches.filter(({ entryName, record }) => record.candidate_id === candidateRef || entryName === candidateRef);
+  if (exactMatches.length > 1) throw new Error(`Candidate ${candidateRef} exists in multiple maintenance directories; refusing to choose one implicitly.`);
+  const exact = exactMatches[0];
   if (exact) return { root: exact.root, record: exact.record };
   const versionMatches = matches.filter(({ record }) => record.version_id === candidateRef);
   if (versionMatches.length > 1) throw new Error(`Candidate version ${candidateRef} is ambiguous; pass a unique candidate_id.`);
   return versionMatches[0] ? { root: versionMatches[0].root, record: versionMatches[0].record } : null;
 }
 
-export async function listCorpusCandidates(): Promise<Array<Record<string, unknown>>> {
-  const maintenance = path.join(DATA_ROOT, "maintenance");
+export async function listCorpusCandidates(dataRoot = DATA_ROOT): Promise<Array<Record<string, unknown>>> {
+  const maintenance = path.join(dataRoot, "maintenance");
   const candidates: Array<Record<string, unknown>> = [];
   for (const entry of await fs.readdir(maintenance, { withFileTypes: true }).catch(() => [])) {
     if (!entry.isDirectory()) continue;
     const root = path.join(maintenance, entry.name);
     const candidate = await readJson(path.join(root, "candidate.json"));
     if (candidate) {
-      candidates.push(candidate);
+      candidates.push({ ...candidate, candidate_path: root });
       continue;
     }
     const source = await readJson(path.join(root, "source-status.json"));
@@ -1819,13 +1836,15 @@ async function validateQwenCandidateBundle(candidate: { root: string; record: Re
     || Number(bundle.candidate_text_version) !== 2 || !Array.isArray(bundle.files) || bundle.files.length === 0) {
     throw new Error("Qwen candidate bundle manifest is missing, incomplete, or stale for the current effective catalogue.");
   }
-  const bundleId = path.basename(path.dirname(path.dirname(bundleRoot)));
+  const expectedBundleId = typeof candidate.record.candidate_id === "string" && candidate.record.candidate_id
+    ? candidate.record.candidate_id : null;
   const retrievalManifest = await readJson(path.join(bundleRoot, "composite-index", "manifest.json"));
   if (!retrievalManifest || retrievalManifest.model !== bundle.model
     || Number(retrievalManifest.dimensions) !== Number(bundle.dimensions)
     || retrievalManifest.source_revision !== currentSource.revision
     || retrievalManifest.source_snapshot_sha256 !== currentSource.contentSha256
-    || retrievalManifest.value_selection_bundle_id !== bundleId
+    || typeof retrievalManifest.value_selection_bundle_id !== "string" || !retrievalManifest.value_selection_bundle_id
+    || (expectedBundleId !== null && retrievalManifest.value_selection_bundle_id !== expectedBundleId)
     || typeof retrievalManifest.embedding_preprocessing_version !== "string"
     || !retrievalManifest.embedding_preprocessing_version
     || !selectionBundleDatasetIdentityMatches({
@@ -2275,10 +2294,13 @@ export async function getArtifactStatuses(): Promise<{ artifacts: ArtifactStatus
     && typeof candidate.candidate_id === "string");
   const candidates = await Promise.all(candidateRecords.map(async (candidate) => {
     if (candidate.candidate_id !== currentCandidateRecord?.candidate_id || typeof candidate.candidate_id !== "string") return candidate;
-    const manifest = await readJson(path.join(DATA_ROOT, "maintenance", candidate.candidate_id, "prepared", "prepare-manifest.json"));
+    const resolved = await findCorpusCandidate(candidate.candidate_id);
+    if (!resolved) return { ...candidate, prepared_inputs_valid: false, candidate_resolution_error: "Candidate directory was not found." };
+    const candidateRoot = resolved.root;
+    const manifest = await readJson(path.join(candidateRoot, "prepared", "prepare-manifest.json"));
     const preparedInputs: string[] = [];
     let preparedInputsValid = false;
-    const compositePlanPath = path.join(DATA_ROOT, "maintenance", candidate.candidate_id, "artifacts", "qwen3", "composite-index", "prepare-manifest.json");
+    const compositePlanPath = path.join(candidateRoot, "artifacts", "qwen3", "composite-index", "prepare-manifest.json");
     const compositePlan = await readJson(compositePlanPath);
     const compositeRoot = path.dirname(compositePlanPath);
     const compositeBuiltManifest = await readJson(path.join(compositeRoot, "manifest.json"));
@@ -2288,8 +2310,8 @@ export async function getArtifactStatuses(): Promise<{ artifacts: ArtifactStatus
       && Number(compositeBuiltManifest?.parameter_count) === Number(candidate.source_record_count)
       && compositeBuiltManifest?.model === candidate.model
       && await artifactOutputFilesReady("composite", compositeBuiltManifest ?? {}, path.join(compositeRoot, "manifest.json"));
-    const frozenVersion = await resolveFrozenCandidateVersion(path.join(DATA_ROOT, "maintenance", candidate.candidate_id, "frozen"), String(candidate.source_revision ?? ""), Number(candidate.source_record_count ?? 0)).catch(() => null);
-    const frozenRoot = frozenVersion ? path.join(DATA_ROOT, "maintenance", candidate.candidate_id, "frozen", frozenVersion) : null;
+    const frozenVersion = await resolveFrozenCandidateVersion(path.join(candidateRoot, "frozen"), String(candidate.source_revision ?? ""), Number(candidate.source_record_count ?? 0)).catch(() => null);
+    const frozenRoot = frozenVersion ? path.join(candidateRoot, "frozen", frozenVersion) : null;
     const resolvedFrozenManifest = frozenRoot ? await readJson(path.join(frozenRoot, "manifest.json")) : null;
     const frozenFilesValid = Boolean(frozenRoot && resolvedFrozenManifest?.source_revision === candidate.source_revision
       && Number(resolvedFrozenManifest?.parameter_count) === Number(candidate.source_record_count)
@@ -2377,11 +2399,20 @@ export async function getArtifactStatuses(): Promise<{ artifacts: ArtifactStatus
     return { ...candidate, version_id: frozenVersion ?? candidate.version_id, prepared_inputs: uniquePreparedInputs, prepared_inputs_valid: preparedInputsValid };
   }));
   const currentCandidate = candidates.find((candidate) => candidate.candidate_id === currentCandidateRecord?.candidate_id);
+  // Use the same metadata-based identity and manifest checks as runtime retrieval.
+  // Directory names are storage locations and may legitimately differ from candidate IDs.
+  const [qwenSelectionBundle, gemmaSelectionBundle] = await Promise.all([
+    getValueSelectionBundle("qwen3", qwenModel).catch(() => null),
+    getValueSelectionBundle("embeddinggemma2", gemmaModel).catch(() => null),
+  ]);
   const candidateArtifactDirectory = (kind: ArtifactKind): string | null => {
-    if (!currentCandidate || typeof currentCandidate.candidate_id !== "string") return null;
+    if (!currentCandidate || typeof currentCandidate.candidate_path !== "string") return null;
     if (kind === "clap" || kind === "siglip") return null;
     const family = kind === "embeddinggemma2_text" || kind.startsWith("gemma2_") ? "embeddinggemma2" : "qwen3";
-    const bundleRoot = path.join(DATA_ROOT, "maintenance", currentCandidate.candidate_id, "artifacts", family);
+    const maintenanceRoot = path.resolve(DATA_ROOT, "maintenance") + path.sep;
+    const candidateRoot = path.resolve(currentCandidate.candidate_path);
+    if (!candidateRoot.startsWith(maintenanceRoot)) return null;
+    const bundleRoot = path.join(candidateRoot, "artifacts", family);
     const directory = family === "embeddinggemma2"
       ? GEMMA_ARTIFACT_DIRECTORIES[kind as GemmaCandidateArtifactKind]
       : kind === "composite" ? "composite-index" : kind === "atoms" ? "runtime-atoms" : kind === "anchors" ? "anchors" : kind === "relations" ? "relations" : "value-anchors";
@@ -2475,12 +2506,7 @@ export async function getArtifactStatuses(): Promise<{ artifacts: ArtifactStatus
     const siglipRevisionMismatch = kind === "siglip" && manifest.model_revision !== "75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2";
     const registryMismatch = builtRegistrySha !== registrySha;
     const expectedGemmaVersion = String(gemmaLatest?.version_id ?? "");
-    const bundleCandidateId = (pointer: Record<string, unknown> | null, field: string) => {
-      const relative = pointer?.[field];
-      if (typeof relative !== "string" || !relative) return "";
-      return path.basename(path.dirname(path.dirname(path.resolve(DATA_ROOT, relative))));
-    };
-    const activeBundleId = bundleCandidateId(isGemma ? gemmaLatest : latest, isGemma ? "gemma_bundle_path" : "qwen_bundle_path");
+    const activeBundleId = isGemma ? gemmaSelectionBundle?.identity.bundle_id ?? "" : qwenSelectionBundle?.identity.bundle_id ?? "";
     const versionMismatch = !artifactDatasetVersionMatches(kind, manifest, versionId, expectedGemmaVersion, effectiveCatalogueRevision);
     const atomSourceMismatch = kind === "atoms" && String(manifest.effective_catalogue_revision ?? "") !== effectiveCatalogueRevision;
     const sourceCount = kind === "siglip" ? activeCount : Number(manifest.source_parameter_count ?? manifest.parameter_count ?? activeCount);
@@ -2522,7 +2548,12 @@ export async function getArtifactStatuses(): Promise<{ artifacts: ArtifactStatus
     }
     const reason = [modelMismatch ? `model ${model} ≠ ${expectedModel}` : "", dimensionMismatch ? `dimensions ${dimensions} ≠ ${expectedDimensions}` : "", registryMismatch ? "registry changed" : "", versionMismatch || dataFingerprintMismatch || atomSourceMismatch ? "source data changed" : "", countMismatch ? `library count ${activeCount} ≠ indexed ${sourceCount}` : "", contractMismatch ? "value-selection bundle/contract mismatch; rebuild and connect the current candidate in Service Bay" : "", domainIncomplete ? `no declared value domain for ${valueDomainGaps.length} parameter(s): ${valueDomainGaps.map((item) => item.technical_name).join(", ")}` : "", rowCountMismatch ? `rows ${rowCount} ≠ expected ${expectedCount}` : "", fileIntegrityMismatch ? "runtime rows/vectors hash mismatch" : "", integrityUnverified ? "runtime rows/vectors integrity not verified (legacy manifest)" : ""].filter(Boolean).join("; ") || null;
     const vectorsReady = await artifactOutputFilesReady(kind, manifest, paths[kind]);
-    const artifactState: ArtifactStatus["status"] = partial ? "partial" : modelMismatch || dimensionMismatch || siglipRevisionMismatch || contractMismatch || fileIntegrityMismatch || !vectorsReady ? "stale_vectors" : registryMismatch || versionMismatch || atomSourceMismatch || countMismatch || dataFingerprintMismatch || rowCountMismatch || integrityUnverified ? "stale_data" : "ready";
+    const artifactState: ArtifactStatus["status"] = modelMismatch || dimensionMismatch || siglipRevisionMismatch || contractMismatch || fileIntegrityMismatch || !vectorsReady ? "stale_vectors" : registryMismatch || versionMismatch || atomSourceMismatch || countMismatch || dataFingerprintMismatch || rowCountMismatch || integrityUnverified ? "stale_data" : partial ? "partial" : "ready";
+    const runtimeIndicators = deriveArtifactRuntimeIndicators({
+      sourceChanged: registryMismatch || versionMismatch || atomSourceMismatch || countMismatch || dataFingerprintMismatch,
+      runtimeCompatible: !modelMismatch && !dimensionMismatch && !siglipRevisionMismatch && !contractMismatch && !fileIntegrityMismatch && !integrityUnverified,
+      vectorsReady,
+    });
     return {
       kind, label: labels[kind], description: descriptions[kind], status: artifactState,
       built_at: String(manifest.created_at ?? manifest.generated_at ?? "") || null,
@@ -2538,8 +2569,7 @@ export async function getArtifactStatuses(): Promise<{ artifacts: ArtifactStatus
       embeddings_reused: Number.isFinite(Number(manifest.reused_count ?? manifest.reused)) ? Number(manifest.reused_count ?? manifest.reused) : vectorOrigins.length ? reusedByOrigin : null,
       embeddings_computed: Number.isFinite(Number(manifest.embedded_count ?? manifest.encoded)) ? Number(manifest.embedded_count ?? manifest.encoded) : computedByOrigin ?? null,
       runtime_path: runtimePath,
-      runtime_in_use: artifactState === "ready",
-      source_freshness: artifactState === "ready" ? "current" : "stale",
+      ...runtimeIndicators,
       vectors_ready: vectorsReady,
       job_status: jobStatus,
       candidate_status: candidateStatus,

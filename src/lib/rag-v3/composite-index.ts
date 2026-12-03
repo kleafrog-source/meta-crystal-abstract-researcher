@@ -203,6 +203,24 @@ export function selectionBundleDatasetIdentityMatches(input: {
     && input.retrievalDatasetVersion === input.retrievalSourceRevision;
 }
 
+export function selectionBundleCandidateIdentityMatches(input: {
+  bundleId: unknown;
+  bundleCandidateId?: unknown;
+  pointerCandidateId?: unknown;
+  pointerBundleId?: unknown;
+  retrievalBundleId: unknown;
+  rangeBundleId: unknown;
+  typedBundleId: unknown;
+}): boolean {
+  if (typeof input.bundleId !== "string" || !input.bundleId.trim()) return false;
+  const requiredIds = [input.retrievalBundleId, input.rangeBundleId, input.typedBundleId];
+  const optionalIds = [input.bundleCandidateId, input.pointerCandidateId, input.pointerBundleId]
+    .filter((value) => value !== undefined && value !== null);
+  return [...requiredIds, ...optionalIds].every((value) =>
+    typeof value === "string" && value.trim() === input.bundleId,
+  );
+}
+
 export async function getValueSelectionBundle(indexId: TextIndexId, expectedModel: string): Promise<ValueSelectionBundle> {
   const bundleRoot = indexId === "qwen3" ? getActiveQwenBundleRoot() : getActiveGemmaBundleRoot();
   if (!bundleRoot) throw new Error(`No active ${indexId} candidate bundle is connected. Build and connect a current bundle in Service Bay.`);
@@ -224,7 +242,7 @@ export async function getValueSelectionBundle(indexId: TextIndexId, expectedMode
   const retrieval = JSON.parse(retrievalBytes.toString("utf8")) as Record<string, unknown>;
   const range = JSON.parse(rangeBytes.toString("utf8")) as Record<string, unknown>;
   const typed = JSON.parse(typedBytes.toString("utf8")) as Record<string, unknown>;
-  const bundleId = path.basename(path.dirname(path.dirname(resolvedRoot)));
+  const bundleId = requireManifestString(retrieval.value_selection_bundle_id, "retrieval value-selection bundle identity");
   const sourceRevision = requireManifestString(retrieval.source_revision, "retrieval source revision");
   const sourceSnapshot = requireManifestString(retrieval.source_snapshot_sha256, "retrieval source fingerprint");
   const dimensions = Number(retrieval.dimensions);
@@ -242,8 +260,15 @@ export async function getValueSelectionBundle(indexId: TextIndexId, expectedMode
       retrievalDatasetVersion: retrieval.dataset_version,
       retrievalSourceRevision: sourceRevision,
     })
-    || (indexId === "embeddinggemma2" && bundle.candidate_id !== bundleId)
-    || retrieval.value_selection_bundle_id !== bundleId) {
+    || !selectionBundleCandidateIdentityMatches({
+      bundleId,
+      bundleCandidateId: bundle.candidate_id,
+      pointerCandidateId: activeDatasetPointer.candidate_id,
+      pointerBundleId: activeDatasetPointer.bundle_id,
+      retrievalBundleId: retrieval.value_selection_bundle_id,
+      rangeBundleId: range.value_selection_bundle_id,
+      typedBundleId: typed.value_selection_bundle_id,
+    })) {
     throw new Error(`Active ${indexId} retrieval bundle does not match its model, source snapshot, or candidate identity.`);
   }
   for (const [label, manifest] of [["Range", range], ["typed candidates", typed]] as const) {

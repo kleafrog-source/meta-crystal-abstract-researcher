@@ -460,7 +460,7 @@ export function ManagedRebuildPanel() {
                     return <><div>{t("effective catalogue content SHA")}: <code>{artifact.preparation_fingerprint?.slice(0, 12) ?? "—"}</code></div><div>{t("serialized snapshot file SHA")}: <code>{artifact.snapshot_file_fingerprint?.slice(0, 12) ?? "—"}</code></div>
                       <div className="mt-1">{artifact.prepared_inputs.length ? artifact.prepared_inputs.map((file) => preparedInputLabel(file, artifact.prepared_input_dispositions[file] ?? "verified", t)).join(", ") : t("not prepared")}</div>
                       {artifact.prepared_inputs.length && !missingInputs.length ? <div className="mt-1 text-emerald-300">{t("inputs prepared and read-back verified")}</div> : <div className="mt-1 text-amber-300">{t("missing inputs")}: {missingInputs.join(", ") || t("not prepared")}</div>}
-                      {gemmaRow ? <div className="mt-1 text-amber-300">{t(artifact.candidate_status === "complete" ? "Gemma output is saved in the inactive candidate; Gemma Connect remains separate." : "Gemma build writes only this row into the inactive Gemma candidate.")}</div> : null}
+                      {gemmaRow && (artifact.candidate_status !== "complete" || !artifact.runtime_in_use) ? <div className="mt-1 text-amber-300">{t(artifact.candidate_status === "complete" ? "Gemma output is saved in the inactive candidate; Gemma Connect remains separate." : "Gemma build writes only this row into the inactive Gemma candidate.")}</div> : null}
                       {otherBlockers.length ? <div className="mt-1 text-amber-300">{t("Action dependencies")}: {otherBlockers.map(reasonText).join(", ")}</div> : null}
                     </>;
                   })()}

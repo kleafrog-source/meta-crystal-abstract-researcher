@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { activateCorpusCandidate, activeCorpusBlockReason, artifactDatasetVersionMatches, buildQwenCandidateArtifacts, candidateRuntimeIndexFinalizeArgs, createGemmaBundleInventory, dispatchCandidateRowArtifact, resolveFrozenCandidateVersion, rollbackCorpusCandidate, serviceBayPreflightDecision, snapshotArtifactIsCurrent, startManagedRebuild, writeGemmaActivePointer, type ManagedJob } from "./managed-rebuild";
+import { activateCorpusCandidate, activeCorpusBlockReason, artifactDatasetVersionMatches, buildQwenCandidateArtifacts, candidateRuntimeIndexFinalizeArgs, createGemmaBundleInventory, deriveArtifactRuntimeIndicators, dispatchCandidateRowArtifact, findCorpusCandidate, listCorpusCandidates, resolveFrozenCandidateVersion, rollbackCorpusCandidate, serviceBayPreflightDecision, snapshotArtifactIsCurrent, startManagedRebuild, writeGemmaActivePointer, type ManagedJob } from "./managed-rebuild";
 import { resolveActiveQwenBundleRoot } from "./composite-index";
 
 async function writeFixtureBundle(dataRoot: string, candidateName: string, versionId: string, source: Parameters<typeof buildQwenCandidateArtifacts>[0]["source"]) {
@@ -56,6 +56,17 @@ const fixtureJob = (): ManagedJob => ({
   last_error: null, log_tail: [],
 });
 
+describe("Service Bay artifact status indicators", () => {
+  it("keeps source freshness, runtime linkage and completeness independent", () => {
+    expect(deriveArtifactRuntimeIndicators({ sourceChanged: false, runtimeCompatible: true, vectorsReady: true }))
+      .toEqual({ source_freshness: "current", runtime_in_use: true });
+    expect(deriveArtifactRuntimeIndicators({ sourceChanged: false, runtimeCompatible: false, vectorsReady: true }))
+      .toEqual({ source_freshness: "current", runtime_in_use: false });
+    expect(deriveArtifactRuntimeIndicators({ sourceChanged: true, runtimeCompatible: true, vectorsReady: true }))
+      .toEqual({ source_freshness: "stale", runtime_in_use: true });
+  });
+});
+
 describe("Gemma bundle inventory", () => {
   it("records bundle-relative output paths and does not checksum its own manifest", async () => {
     const bundleRoot = await mkdtemp(path.join(os.tmpdir(), "gemma-bundle-inventory-"));
@@ -75,6 +86,27 @@ describe("Gemma bundle inventory", () => {
 });
 
 describe("Service Bay active corpus preflight", () => {
+  it("resolves candidates by manifest ID while preserving their actual storage directory", async () => {
+    const dataRoot = await mkdtemp(path.join(os.tmpdir(), "service-bay-candidate-path-"));
+    try {
+      const actualRoot = path.join(dataRoot, "maintenance", "active-corpus-version-7");
+      await mkdir(actualRoot, { recursive: true });
+      await writeFile(path.join(actualRoot, "candidate.json"), JSON.stringify({
+        candidate_id: "corpus-candidate-original-id", candidate_path: "maintenance/missing-old-name", status: "active",
+      }));
+
+      const found = await findCorpusCandidate("corpus-candidate-original-id", dataRoot);
+      const listed = await listCorpusCandidates(dataRoot);
+
+      expect(found?.root).toBe(actualRoot);
+      expect(found?.record.candidate_id).toBe("corpus-candidate-original-id");
+      expect(listed).toHaveLength(1);
+      expect(listed[0]?.candidate_path).toBe(actualRoot);
+    } finally {
+      await rm(dataRoot, { recursive: true, force: true });
+    }
+  });
+
   it("compares text artifact dataset_version to source revision, not corpus version ID", () => {
     const manifest = { dataset_version: "source-revision", source_revision: "source-revision" };
     expect(artifactDatasetVersionMatches("composite", manifest, "cg-v1-current", "", "source-revision")).toBe(true);
@@ -466,7 +498,7 @@ describe("Service Bay active corpus preflight", () => {
         runtime_atom_index_path: `${oldBundlePath}/runtime-atoms`,
       }));
       await writeFile(path.join(dataRoot, "maintenance", "new-candidate", "candidate.json"), JSON.stringify({
-        version_id: "new-v2", status: "ready_to_connect", qwen_bundle_status: "complete",
+        candidate_id: "new-candidate", version_id: "new-v2", status: "ready_to_connect", qwen_bundle_status: "complete",
         qwen_bundle_path: newBundlePath, runtime_atom_index_path: `${newBundlePath}/runtime-atoms`,
         source_revision: source.revision, previous_active_version: "old-v1",
       }));
@@ -544,7 +576,7 @@ describe("Service Bay active corpus preflight", () => {
       await writeFile(path.join(dataRoot, "datasets", "new-v2", "manifest.json"), JSON.stringify({ source_revision: source.revision, parameter_count: source.parameters.length }));
       await writeFile(path.join(dataRoot, "datasets", "latest.json"), JSON.stringify({ version_id: "old-v1" }));
       await writeFile(path.join(dataRoot, "maintenance", "candidate", "candidate.json"), JSON.stringify({
-        version_id: "new-v2", status: "ready_to_connect", qwen_bundle_status: "complete",
+        candidate_id: "candidate", version_id: "new-v2", status: "ready_to_connect", qwen_bundle_status: "complete",
         qwen_bundle_path: bundlePath, runtime_atom_index_path: `${bundlePath}/runtime-atoms`,
         source_revision: source.revision, previous_active_version: "old-v1",
       }));
