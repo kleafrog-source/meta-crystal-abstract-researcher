@@ -33,7 +33,7 @@ const SCOPE_HINTS = {
   administrative: "Служебные и административные параметры.",
 } as const;
 
-export function SemanticSearch({ primaryLabel = "Query A", secondaryLabel = "Query B", collapsible = false, dataScope, selectedDomainLayers, onSearchResults, onTextIndexChange }: { primaryLabel?: string; secondaryLabel?: string; collapsible?: boolean; dataScope?: "am-stage"; selectedDomainLayers?: string[]; onSearchResults?: (textIndex: "qwen3" | "embeddinggemma2", parameters: import("@/lib/rag-v3/types").ActiveParameter[]) => void; onTextIndexChange?: (textIndex: "qwen3" | "embeddinggemma2") => void } = {}) {
+export function SemanticSearch({ primaryLabel = "Query A", secondaryLabel = "Query B", collapsible = false, dataScope, selectedDomainLayers, onSearchResults, onTextIndexChange, primaryValueOverride, primaryReadOnly = false }: { primaryLabel?: string; secondaryLabel?: string; collapsible?: boolean; dataScope?: "am-stage"; selectedDomainLayers?: string[]; onSearchResults?: (textIndex: "qwen3" | "embeddinggemma2", parameters: import("@/lib/rag-v3/types").ActiveParameter[]) => void; onTextIndexChange?: (textIndex: "qwen3" | "embeddinggemma2") => void; primaryValueOverride?: string; primaryReadOnly?: boolean } = {}) {
   const t = useUiText();
   const textIndex = useRagV3Store((state) => state.textIndex);
   const capabilityEnabled = useCapabilityEnabled(textIndex === "embeddinggemma2" ? "text.gemma.awtd" : "text.qwen.resolved");
@@ -232,21 +232,22 @@ export function SemanticSearch({ primaryLabel = "Query A", secondaryLabel = "Que
         <QueryPanel
           title={primaryLabel}
           dataScope={dataScope}
-          value={query}
+          value={primaryValueOverride ?? query}
           placeholder="Describe the first target sound state..."
           resultCount={primaryCount}
           isSearching={isSearching}
-          onChange={(value) => updateQuery("a", value)}
-          onPaste={(event) => pasteQuery("a", event)}
+          onChange={(value) => { if (!primaryReadOnly) updateQuery("a", value); }}
+          onPaste={(event) => { if (primaryReadOnly) event.preventDefault(); else pasteQuery("a", event); }}
           onUndo={undoPaste}
           onRedo={redoPaste}
           canUndo={canUndo}
           canRedo={canRedo}
           inputRef={(element) => { queryInputs.current.a = element; }}
-          onClear={() => setQuery("")}
-          onSubmit={() => void submitSearch(query, "primary")}
+          onClear={() => { if (!primaryReadOnly) setQuery(""); }}
+          onSubmit={() => { if (!primaryReadOnly) void submitSearch(query, "primary"); }}
           capabilityEnabled={capabilityEnabled === true}
-          actions={
+          readOnly={primaryReadOnly}
+          actions={primaryReadOnly ? undefined :
             <MetaCrystalPickerDialog
               targetLabel={primaryLabel}
               onSelect={(value) => handleCrystalInsert("primary", value)}
@@ -359,9 +360,10 @@ function QueryPanel(props: {
   canRedo: boolean;
   inputRef: (element: HTMLTextAreaElement | null) => void;
   actions?: ReactNode;
+  readOnly?: boolean;
 }) {
   const t = useUiText();
-  const { title, value, placeholder, resultCount, isSearching, onChange, onClear, onSubmit, capabilityEnabled, onPaste, onUndo, onRedo, canUndo, canRedo, inputRef, actions, dataScope } = props;
+  const { title, value, placeholder, resultCount, isSearching, onChange, onClear, onSubmit, capabilityEnabled, onPaste, onUndo, onRedo, canUndo, canRedo, inputRef, actions, dataScope, readOnly = false } = props;
   return (
     <div data-am-stage-zone={dataScope ? `query-${title === "Brief" ? "a" : "b"}` : undefined} className={`rounded border border-white/20 bg-black/40 ${dataScope ? "space-y-1 p-1.5" : "space-y-2 p-2.5"}`}>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -373,10 +375,10 @@ function QueryPanel(props: {
         </div>
         <div className="flex flex-wrap items-center gap-1">
         {actions}
-        <Button type="button" variant="outline" size="sm" title="Undo paste (Ctrl/⌘+Z)" aria-label="Undo paste" disabled={!canUndo} onClick={onUndo}><Undo2 className="size-4" /></Button>
-        <Button type="button" variant="outline" size="sm" title="Redo paste (Ctrl/⌘+Shift+Z, Ctrl+Y)" aria-label="Redo paste" disabled={!canRedo} onClick={onRedo}><Redo2 className="size-4" /></Button>
+          <Button type="button" variant="outline" size="sm" title="Undo paste (Ctrl/⌘+Z)" aria-label="Undo paste" disabled={readOnly || !canUndo} onClick={onUndo}><Undo2 className="size-4" /></Button>
+        <Button type="button" variant="outline" size="sm" title="Redo paste (Ctrl/⌘+Shift+Z, Ctrl+Y)" aria-label="Redo paste" disabled={readOnly || !canRedo} onClick={onRedo}><Redo2 className="size-4" /></Button>
         <V3Tooltip content={t("Запускает semantic retrieval и anchoring только для содержимого этого поля.")}>
-          <Button type="button" data-am-stage-action={dataScope ? `search-${title === "Brief" ? "a" : "b"}` : undefined} size="sm" className="console-search-button h-8 rounded border border-fuchsia-400/50 bg-fuchsia-700/80 font-mono text-[10px] uppercase tracking-wide" onClick={onSubmit} disabled={!value.trim() || isSearching || !capabilityEnabled} title={!capabilityEnabled ? t("Disabled in Settings") : undefined}>
+          <Button type="button" data-am-stage-action={dataScope ? `search-${title === "Brief" ? "a" : "b"}` : undefined} size="sm" className="console-search-button h-8 rounded border border-fuchsia-400/50 bg-fuchsia-700/80 font-mono text-[10px] uppercase tracking-wide" onClick={onSubmit} disabled={readOnly || !value.trim() || isSearching || !capabilityEnabled} title={readOnly ? "Automation artifact is read-only." : !capabilityEnabled ? t("Disabled in Settings") : undefined}>
             <AMIcon name="search" size="sm" bright />{isSearching ? "Searching..." : "Search"}
           </Button>
         </V3Tooltip>
@@ -386,20 +388,21 @@ function QueryPanel(props: {
       <div className="flex items-stretch gap-1.5">
         <div className="relative min-w-0 flex-1">
           <V3Tooltip content={t("Введите независимое описание цели. Ctrl+Enter запускает поиск.")}>
-          <Textarea ref={inputRef} value={value} rows={2} className={`resize-none border-white/15 bg-black/70 py-1.5 pr-10 font-mono text-xs ${dataScope ? "min-h-[48px]" : "min-h-[62px]"}`} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} onPaste={onPaste} onKeyDown={(event) => {
+          <Textarea ref={inputRef} value={value} readOnly={readOnly} rows={2} className={`resize-none border-white/15 bg-black/70 py-1.5 pr-10 font-mono text-xs ${dataScope ? "min-h-[48px]" : "min-h-[62px]"}`} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} onPaste={onPaste} onKeyDown={(event) => {
+              if (readOnly) { event.preventDefault(); return; }
               const mod = event.ctrlKey || event.metaKey;
               if (mod && event.key.toLowerCase() === "z") { event.preventDefault(); if (event.shiftKey) onRedo(); else onUndo(); return; }
               if (event.ctrlKey && event.key.toLowerCase() === "y") { event.preventDefault(); onRedo(); return; }
               if (mod && event.key === "Enter") { event.preventDefault(); onSubmit(); }
             }} />
           </V3Tooltip>
-          {value ? (
+          {value && !readOnly ? (
             <V3Tooltip content="Очищает только это поле запроса.">
               <button type="button" aria-label={`Clear ${title}`} className="absolute right-2 top-2 inline-flex size-6 items-center justify-center rounded-md text-muted-foreground" onClick={onClear}><X className="size-4" /></button>
             </V3Tooltip>
           ) : null}
         </div>
-        <SpeechInputButtons value={value} onChange={onChange} label={title} dataScope={dataScope} />
+        {!readOnly ? <SpeechInputButtons value={value} onChange={onChange} label={title} dataScope={dataScope} /> : null}
       </div>
     </div>
   );

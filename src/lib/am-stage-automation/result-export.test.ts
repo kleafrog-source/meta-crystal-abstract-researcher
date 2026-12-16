@@ -73,6 +73,19 @@ describe("Automation result exports", () => {
     expect((artifact as { description?: Record<string, unknown> }).description?.serializedCodePointLength).toBe(Array.from(file.content).length);
   });
 
+  it("exports Phantom Timeline V3 as its own automation-export JSON file", () => {
+    const timeline = {
+      schema: "FLOWMUSIC_PRIORITY_TIMELINE_V3_PHANTOM", source: { type: "phantom_audio" }, brief: "Soft, distant piano",
+      duration_seconds: 4, windows: [{ id: "phantom-window-01", brief: "Soft, distant piano", startSeconds: 0, endSeconds: 4, parameter_banks: { qwen: [], gemma_text: [] } }],
+    };
+    const result = buildAutomationResultExports({ sources: [{ artifactId: "phantom-v3-id", actionId: "flowmusic.phantom.export", kind: "flowmusic-timeline-phantom", data: timeline }] });
+    expect(result.fileCount).toBe(1);
+    const file = fileData(result.artifacts[0]?.data);
+    expect(file.fileName).toBe("priority-timeline-v3-phantom.json");
+    expect(JSON.parse(file.content)).toEqual(timeline);
+    expect(file.sourceArtifactIds).toEqual(["phantom-v3-id"]);
+  });
+
   it("keeps window timing, source values, and the exact SegmentPlan artifact in Priority Timeline", () => {
     const source: ExportSource = {
       artifactId: "gemma-audio-1", actionId: "audio.gemma.awtd", kind: "parameter-bank", bankId: "gemma-audio",

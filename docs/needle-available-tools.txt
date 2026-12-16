@@ -1,0 +1,361 @@
+MMSS / NEEDLE — КАРТА ДОСТУПНЫХ ДЕЙСТВИЙ И API
+Проверено по исходникам проекта: 2026-12-09
+
+ФАЙЛЫ
+  Этот документ: человекочитаемая карта доменов, команд и статусов интеграции.
+  В конце этого же файла: полный индекс HTTP-операций (метод, путь, исходный файл и строка).
+
+ВАЖНО: ЧТО ЗНАЧИТ «ДОСТУПНО»
+  HTTP-маршрут существует в приложении ≠ команда объявлена в каталоге Needle.
+  На дату проверки Needle объявляет 17 команд (2 app + 15 MCP). Только их Needle может предлагать как tool calls.
+  Остальные HTTP API ниже предназначены для UI/внутреннего использования либо прямых интеграций; это не Needle tools.
+  Наличие маршрута не подтверждает, что сервер/внешняя модель/API доступны в данный момент.
+
+КЛЮЧЕВОЙ ВЫВОД ДЛЯ AUTOMATION
+  Узкая обёртка Needle:
+    prepare_brief_stage2(brief)
+      Проверяет readiness только сценария brief_to_stage2 с данным Brief.
+      Не принимает scenarioId, audio asset, overrides или draft scenario.
+    start_brief_stage2(brief)
+      Повторно проверяет readiness, затем запускает только brief_to_stage2.
+      В UI Needle для вызова требуется отдельное ручное подтверждение.
+
+  Универсальные API Automation уже существуют:
+    POST /api/am-stage/automation/plans/preview
+      Тело: { scenarioId, inputs, overrides?, draftDefinition? }
+      Проверка готовности указанного сценария. Это API-эквивалент общего действия
+      prepare_automation_scenario. В каталоге Needle отдельной универсальной команды пока нет.
+    POST /api/am-stage/automation/runs
+      Тело: { commandId, scenarioId, inputs, overrides?, draftDefinition?, title?, parentRunId? }
+      Создаёт и запускает Run после проверки preview и runtime-проверок.
+      Это API-эквивалент общего действия start_automation_scenario. Прямой вызов API
+      не проходит отдельный экран подтверждения Needle; для Needle опасные действия должны
+      идти через предложение и ручное подтверждение UI.
+    GET /api/am-stage/automation/scenarios
+      Список сценариев. В MCP-каталоге это list_scenarios.
+
+  Поэтому prepare_brief_stage2 — пример одного частного shortcut, а не полный контракт Automation.
+  Для будущего естественно-языкового выбора инструмента правильнее объявить универсальные
+  prepare_automation_scenario / start_automation_scenario с обязательным scenarioId и
+  соответствующими полями inputs; не создавать отдельный tool для каждого слова/сценария.
+
+ПОЛНЫЙ КАТАЛОГ NEEDLE (17 КОМАНД)
+
+Automation / app tools:
+  prepare_brief_stage2(brief) — готовность brief_to_stage2; только preview.
+  start_brief_stage2(brief) — запуск brief_to_stage2 после повторного preview; нужен ручной approve.
+
+Automation / MCP read profile:
+  list_scenarios(query?) — текущий каталог сценариев; без query первыми возвращает три основных сценария.
+  list_audio_candidates(scenarioId?, includeFiles?) — доступные аудио-кандидаты и их счётчики.
+  list_recent_runs(scenarioId?, limit?) — последние Run.
+  get_run_status(runId) — persisted статус Run и этапов.
+  wait_run_update(runId, afterStageId?, afterStatus?, timeoutSeconds?) — ждать изменения состояния, максимум 45 секунд.
+  select_result_intent(userText, runIds) — классифицирует allowlisted intent; сам ничего не экспортирует.
+  search_knowledge(query) — поиск только по выделенному справочному корпусу Atomic Agent.
+
+Run Inspector / MCP read profile (ПРЕДПОЧТИТЕЛЬНЫЙ ПУТЬ ДЛЯ РЕЗУЛЬТАТОВ RUN):
+  run_inspector_list_artifacts(runId?, kind?, validity?, query?, limit?) — метаданные, sections, keys.
+  run_inspector_search_artifact(runId, artifactId, query, scope?, limit?) — поиск в одном артефакте.
+  run_inspector_read_paths(runId, artifactId, paths, depth?, maxChars?) — чтение выбранных JSON путей.
+  find_latest_flowmusic_timeline() — последний валидный FlowMusic Timeline V2.
+  При совпадении задач читать/искать Run-артефакты следует через эти команды Run Inspector,
+  а не через общий обходной путь.
+
+Automation / MCP actions profile:
+  import_audio_candidate(filename) — импорт одного разрешённого аудиофайла.
+  prepare_audio_run(userGoal, assetId, scenarioId, brief?) — Laya Decision + readiness preview;
+    Run не запускает; возвращает preparationId, если готов.
+  start_prepared_audio_run(preparationId) — запускает только успешно подготовленную операцию.
+  actions_get_run_status(runId) — профильный alias того же get_run_status.
+
+Примечание по подсчёту: live catalog в коде содержит duplicate alias get_run_status в actions profile;
+поэтому показывается 17 записей, но 16 уникальных имён команд. Tool id профиля различает alias.
+
+СОПОСТАВЛЕНИЕ РАЗДЕЛОВ ПРИЛОЖЕНИЯ
+  [ПОДКЛЮЧЕНО] Automation — 2 фиксированных app tools + scenario/run/audio MCP tools; общий preview/start API шире.
+  [ПОДКЛЮЧЕНО] Run Inspector — 4 MCP tools; использовать как основной путь по артефактам.
+  [ЧАСТИЧНО] Atomic Agent — search_knowledge и select_result_intent; не полный контроль Atomic Agent UI.
+  [ЧАСТИЧНО] AM Tri-Modal Stage — доступ через Automation scenario/run и Run Inspector; произвольного контроля страницы нет.
+  [API ЕСТЬ, NEEDLE TOOL НЕТ] Audio-to-Parameter — см. API index, /api/audio-to-parameter/segment.
+  [API ЕСТЬ, NEEDLE TOOL НЕТ] Audio clap RAG — операции находятся в /api/rag-v3 и смежных API; см. индекс.
+  [API ЕСТЬ, NEEDLE TOOL НЕТ] Morpho-Acoustic RAG — /api/morpho/*.
+  [API ЕСТЬ, NEEDLE TOOL НЕТ] AM-Vocal Morphology Matrix — в API index искать /api/vocal-allocation/search.
+  [API ЕСТЬ, NEEDLE TOOL НЕТ] Parameter Catalogue — /api/am-parameters-catalogue/*.
+  [API ЕСТЬ, NEEDLE TOOL НЕТ] Settings — GET/PUT /api/settings.
+  [API ЕСТЬ, NEEDLE TOOL НЕТ] AM-Core Engine — см. /api/engine и связанные доменные маршруты в индексе.
+  [API ЕСТЬ, NEEDLE TOOL НЕТ] Service Bay — действия распределены по API каталогов/индексов и видны в индексе.
+
+HTTP API INDEX — ПО РАЗДЕЛАМ
+  В каждом разделе обычные операции идут отдельно от DELETE. Колонка source указывает файл и строку обработчика.
+
+=== AM Tri-Modal Stage ===
+Операции:
+POST	/api/am-stage/side-metadata	src/app/api\am-stage\side-metadata\route.ts:138
+GET	/api/am-stage/sessions/[id]	src/app/api\am-stage\sessions\[id]\route.ts:17
+PATCH	/api/am-stage/sessions/[id]	src/app/api\am-stage\sessions\[id]\route.ts:28
+POST	/api/am-stage/sessions/[id]/merge-apply	src/app/api\am-stage\sessions\[id]\merge-apply\route.ts:183
+GET	/api/am-stage/sessions	src/app/api\am-stage\sessions\route.ts:26
+POST	/api/am-stage/sessions	src/app/api\am-stage\sessions\route.ts:35
+POST	/api/am-stage/resolve-values	src/app/api\am-stage\resolve-values\route.ts:15
+POST	/api/am-stage/param-to-text/reverse-query	src/app/api\am-stage\param-to-text\reverse-query\route.ts:17
+POST	/api/am-stage/param-to-text/rank	src/app/api\am-stage\param-to-text\rank\route.ts:42
+POST	/api/am-stage/param-to-text/describe	src/app/api\am-stage\param-to-text\describe\route.ts:22
+POST	/api/am-stage/lfm3-audio	src/app/api\am-stage\lfm3-audio\route.ts:135
+POST	/api/am-stage/acoustic-window-sources	src/app/api\am-stage\acoustic-window-sources\route.ts:24
+POST	/api/am-stage/acoustic-features	src/app/api\am-stage\acoustic-features\route.ts:52
+POST	/api/am-stage/brief-assist	src/app/api\am-stage\brief-assist\route.ts:15
+DELETE:
+DELETE	/api/am-stage/sessions/[id]	src/app/api\am-stage\sessions\[id]\route.ts:50
+
+=== Automation ===
+Операции:
+POST	/api/cactus/prepare-brief	src/app/api\cactus\prepare-brief\route.ts:6
+POST	/api/needle/execute	src/app/api\needle\execute\route.ts:30
+GET	/api/needle/catalog	src/app/api\needle\catalog\route.ts:7
+GET	/api/am-stage/automation/audio-import	src/app/api\am-stage\automation\audio-import\route.ts:14
+POST	/api/am-stage/automation/audio-import	src/app/api\am-stage\automation\audio-import\route.ts:22
+POST	/api/am-stage/automation/plans/preview	src/app/api\am-stage\automation\plans\preview\route.ts:6
+GET	/api/am-stage/automation/assets/[assetId]	src/app/api\am-stage\automation\assets\[assetId]\route.ts:7
+POST	/api/am-stage/automation/assets/[assetId]	src/app/api\am-stage\automation\assets\[assetId]\route.ts:8
+POST	/api/am-stage/automation/scenarios/import	src/app/api\am-stage\automation\scenarios\import\route.ts:28
+GET	/api/am-stage/automation/scenarios	src/app/api\am-stage\automation\scenarios\route.ts:5
+POST	/api/am-stage/automation/scenarios	src/app/api\am-stage\automation\scenarios\route.ts:6
+GET	/api/am-stage/automation/scenarios/[scenarioId]	src/app/api\am-stage\automation\scenarios\[scenarioId]\route.ts:5
+PATCH	/api/am-stage/automation/scenarios/[scenarioId]	src/app/api\am-stage\automation\scenarios\[scenarioId]\route.ts:6
+GET	/api/am-stage/automation/assets	src/app/api\am-stage\automation\assets\route.ts:6
+POST	/api/am-stage/automation/assets	src/app/api\am-stage\automation\assets\route.ts:7
+GET	/api/am-stage/automation/runs	src/app/api\am-stage\automation\runs\route.ts:6
+POST	/api/am-stage/automation/runs	src/app/api\am-stage\automation\runs\route.ts:7
+GET	/api/am-stage/automation/runs/[runId]	src/app/api\am-stage\automation\runs\[runId]\route.ts:5
+POST	/api/am-stage/automation/runs/[runId]/continue	src/app/api\am-stage\automation\runs\[runId]\continue\route.ts:24
+GET	/api/am-stage/automation/runs/[runId]/events	src/app/api\am-stage\automation\runs\[runId]\events\route.ts:18
+GET	/api/am-stage/automation/runs/[runId]/export	src/app/api\am-stage\automation\runs\[runId]\export\route.ts:13
+GET	/api/am-stage/automation/runs/[runId]/artifacts/[artifactId]	src/app/api\am-stage\automation\runs\[runId]\artifacts\[artifactId]\route.ts:17
+POST	/api/am-stage/automation/runs/[runId]/stop	src/app/api\am-stage\automation\runs\[runId]\stop\route.ts:5
+DELETE:
+DELETE	/api/am-stage/automation/assets/[assetId]	src/app/api\am-stage\automation\assets\[assetId]\route.ts:9
+DELETE	/api/am-stage/automation/scenarios/[scenarioId]	src/app/api\am-stage\automation\scenarios\[scenarioId]\route.ts:7
+DELETE	/api/am-stage/automation/runs/[runId]	src/app/api\am-stage\automation\runs\[runId]\route.ts:6
+
+=== Atomic Agent ===
+Операции:
+GET	/api/atomic-chat/models	src/app/api\atomic-chat\models\route.ts:13
+GET	/api/atomic-agent/turns/[turnId]	src/app/api\atomic-agent\turns\[turnId]\route.ts:7
+POST	/api/atomic-chat/embeddings	src/app/api\atomic-chat\embeddings\route.ts:8
+POST	/api/atomic-agent/turns/[turnId]/cancel	src/app/api\atomic-agent\turns\[turnId]\cancel\route.ts:7
+POST	/api/atomic-chat/decision	src/app/api\atomic-chat\decision\route.ts:9
+GET	/api/atomic-agent/turns	src/app/api\atomic-agent\turns\route.ts:7
+POST	/api/atomic-agent/turn	src/app/api\atomic-agent\turn\route.ts:22
+POST	/api/atomic-agent/connect	src/app/api\atomic-agent\connect\route.ts:7
+GET	/api/atomic-agent/status	src/app/api\atomic-agent\status\route.ts:5
+GET	/api/atomic-agent/approvals	src/app/api\atomic-agent\approvals\route.ts:7
+POST	/api/atomic-agent/approvals	src/app/api\atomic-agent\approvals\route.ts:15
+DELETE:
+(нет)
+
+=== Run Inspector ===
+Операции:
+GET	/api/run-inspector/catalog	src/app/api\run-inspector\catalog\route.ts:7
+GET	/api/run-inspector/artifacts/[artifactId]/value	src/app/api\run-inspector\artifacts\[artifactId]\value\route.ts:12
+GET	/api/run-inspector/artifacts/[artifactId]/search	src/app/api\run-inspector\artifacts\[artifactId]\search\route.ts:8
+GET	/api/run-inspector/artifacts/[artifactId]	src/app/api\run-inspector\artifacts\[artifactId]\route.ts:9
+GET	/api/run-inspector/artifacts/[artifactId]/raw	src/app/api\run-inspector\artifacts\[artifactId]\raw\route.ts:8
+GET	/api/run-inspector/artifacts/[artifactId]/export	src/app/api\run-inspector\artifacts\[artifactId]\export\route.ts:9
+GET	/api/run-inspector/artifacts/[artifactId]/node	src/app/api\run-inspector\artifacts\[artifactId]\node\route.ts:8
+GET	/api/run-inspector/agent/search	src/app/api\run-inspector\agent\search\route.ts:8
+GET	/api/run-inspector/agent/artifacts	src/app/api\run-inspector\agent\artifacts\route.ts:9
+GET	/api/run-inspector/agent/runs	src/app/api\run-inspector\agent\runs\route.ts:8
+GET	/api/run-inspector/agent/artifact	src/app/api\run-inspector\agent\artifact\route.ts:10
+GET	/api/run-inspector/agent/manifest	src/app/api\run-inspector\agent\manifest\route.ts:8
+DELETE:
+(нет)
+
+=== AM-Core Engine ===
+Операции:
+POST	/api/llm/stt	src/app/api\llm\stt\route.ts:14
+GET	/api/llm/models	src/app/api\llm\models\route.ts:12
+GET	/api/llm/messages	src/app/api\llm\messages\route.ts:12
+POST	/api/llm/interpret/[id]	src/app/api\llm\interpret\[id]\route.ts:20
+GET	/api/engine	src/app/api\engine\route.ts:11
+POST	/api/llm/index_kb	src/app/api\llm\index_kb\route.ts:15
+GET	/api/generate/status/[taskId]	src/app/api\generate\status\[taskId]\route.ts:13
+POST	/api/generate/start	src/app/api\generate\start\route.ts:14
+GET	/api/generate/stream/[taskId]	src/app/api\generate\stream\[taskId]\route.ts:13
+POST	/api/generate/stop/[taskId]	src/app/api\generate\stop\[taskId]\route.ts:11
+GET	/api/llm/index_crystals/stream/[taskId]	src/app/api\llm\index_crystals\stream\[taskId]\route.ts:7
+POST	/api/llm/index_crystals/stop/[taskId]	src/app/api\llm\index_crystals\stop\[taskId]\route.ts:7
+POST	/api/llm/index_crystals/start	src/app/api\llm\index_crystals\start\route.ts:10
+GET	/api/llm/index_crystals/status/[taskId]	src/app/api\llm\index_crystals\status\[taskId]\route.ts:7
+POST	/api/llm/chat/stream	src/app/api\llm\chat\stream\route.ts:10
+POST	/api/llm/chat	src/app/api\llm\chat\route.ts:23
+POST	/api/llm/embed	src/app/api\llm\embed\route.ts:12
+GET	/api/mmss/status	src/app/api\mmss\status\route.ts:6
+GET	/api/mmss/report	src/app/api\mmss\report\route.ts:6
+POST	/api/mmss/retrain	src/app/api\mmss\retrain\route.ts:6
+POST	/api/mmss/eval	src/app/api\mmss\eval\route.ts:6
+POST	/api/mmss/ingest	src/app/api\mmss\ingest\route.ts:6
+GET	/api/mmss/runs	src/app/api\mmss\runs\route.ts:6
+DELETE:
+DELETE	/api/llm/messages	src/app/api\llm\messages\route.ts:47
+
+=== Service Bay ===
+Операции:
+POST	/api/combinatorial-genesis/inbox-repair	src/app/api\combinatorial-genesis\inbox-repair\route.ts:24
+GET	/api/knowledge-graph/status	src/app/api\knowledge-graph\status\route.ts:5
+GET	/api/combinatorial-genesis/collections/stats	src/app/api\combinatorial-genesis\collections\stats\route.ts:35
+GET	/api/combinatorial-genesis/semantic-review	src/app/api\combinatorial-genesis\semantic-review\route.ts:67
+POST	/api/combinatorial-genesis/semantic-review	src/app/api\combinatorial-genesis\semantic-review\route.ts:99
+POST	/api/knowledge-graph/rebuild	src/app/api\knowledge-graph\rebuild\route.ts:8
+POST	/api/combinatorial-genesis/collections/inspect	src/app/api\combinatorial-genesis\collections\inspect\route.ts:8
+GET	/api/combinatorial-genesis/registry	src/app/api\combinatorial-genesis\registry\route.ts:21
+POST	/api/combinatorial-genesis/registry	src/app/api\combinatorial-genesis\registry\route.ts:25
+GET	/api/knowledge-graph/path	src/app/api\knowledge-graph\path\route.ts:10
+POST	/api/combinatorial-genesis/publish	src/app/api\combinatorial-genesis\publish\route.ts:96
+GET	/api/combinatorial-genesis/catalog	src/app/api\combinatorial-genesis\catalog\route.ts:12
+POST	/api/combinatorial-genesis/catalog	src/app/api\combinatorial-genesis\catalog\route.ts:20
+GET	/api/knowledge-graph/neighbors/[technical_name]	src/app/api\knowledge-graph\neighbors\[technical_name]\route.ts:10
+POST	/api/combinatorial-genesis/preview	src/app/api\combinatorial-genesis\preview\route.ts:85
+POST	/api/combinatorial-genesis/normalize-metadata	src/app/api\combinatorial-genesis\normalize-metadata\route.ts:90
+GET	/api/combinatorial-genesis/pipeline	src/app/api\combinatorial-genesis\pipeline\route.ts:33
+POST	/api/combinatorial-genesis/pipeline	src/app/api\combinatorial-genesis\pipeline\route.ts:37
+GET	/api/knowledge-graph/community/[id]	src/app/api\knowledge-graph\community\[id]\route.ts:9
+POST	/api/combinatorial-genesis/packages	src/app/api\combinatorial-genesis\packages\route.ts:101
+POST	/api/combinatorial-genesis/normalization-snapshot	src/app/api\combinatorial-genesis\normalization-snapshot\route.ts:14
+PATCH	/api/combinatorial-genesis/normalization-snapshot	src/app/api\combinatorial-genesis\normalization-snapshot\route.ts:58
+GET	/api/knowledge-graph/bridges	src/app/api\knowledge-graph\bridges\route.ts:4
+POST	/api/import/apply	src/app/api\import\apply\route.ts:12
+POST	/api/import/preview	src/app/api\import\preview\route.ts:13
+POST	/api/import/upload	src/app/api\import\upload\route.ts:17
+GET	/api/profiles/[name]	src/app/api\profiles\[name]\route.ts:7
+GET	/api/profiles	src/app/api\profiles\route.ts:12
+POST	/api/profiles	src/app/api\profiles\route.ts:39
+DELETE:
+DELETE	/api/knowledge-graph/rebuild	src/app/api\knowledge-graph\rebuild\route.ts:12
+DELETE	/api/combinatorial-genesis/pipeline	src/app/api\combinatorial-genesis\pipeline\route.ts:44
+DELETE	/api/profiles/[name]	src/app/api\profiles\[name]\route.ts:40
+
+=== Audio-to-Parameter ===
+Операции:
+POST	/api/audio-to-parameter/segment	src/app/api\audio-to-parameter\segment\route.ts:39
+DELETE:
+DELETE	/api/audio-to-parameter/segment	src/app/api\audio-to-parameter\segment\route.ts:27
+
+=== Audio clap RAG ===
+Операции:
+POST	/api/audio/search	src/app/api\audio\search\route.ts:30
+POST	/api/audio/save-macro	src/app/api\audio\save-macro\route.ts:5
+POST	/api/audio/save-fragment	src/app/api\audio\save-fragment\route.ts:10
+GET	/api/audio/parts	src/app/api\audio\parts\route.ts:9
+GET	/api/audio/index	src/app/api\audio\index\route.ts:14
+POST	/api/audio/index	src/app/api\audio\index\route.ts:53
+GET	/api/rag-v3/status	src/app/api\rag-v3\status\route.ts:15
+POST	/api/rag-v3/stage2-retrieval	src/app/api\rag-v3\stage2-retrieval\route.ts:35
+POST	/api/rag-v3/gemma-audio-search	src/app/api\rag-v3\gemma-audio-search\route.ts:112
+POST	/api/rag-v3/build-anchors	src/app/api\rag-v3\build-anchors\route.ts:3
+POST	/api/rag-v3/build-index	src/app/api\rag-v3\build-index\route.ts:3
+GET	/api/rag-v3/rebuild	src/app/api\rag-v3\rebuild\route.ts:15
+POST	/api/rag-v3/rebuild	src/app/api\rag-v3\rebuild\route.ts:27
+POST	/api/rag-v3/propose-parameters	src/app/api\rag-v3\propose-parameters\route.ts:16
+POST	/api/rag-v3/generate-macro	src/app/api\rag-v3\generate-macro\route.ts:4
+DELETE:
+DELETE	/api/audio/search	src/app/api\audio\search\route.ts:19
+DELETE	/api/audio/index	src/app/api\audio\index\route.ts:85
+DELETE	/api/rag-v3/rebuild	src/app/api\rag-v3\rebuild\route.ts:62
+
+=== Morpho-Acoustic RAG ===
+Операции:
+GET	/api/morpho/status	src/app/api\morpho\status\route.ts:5
+POST	/api/morpho/index	src/app/api\morpho\index\route.ts:8
+POST	/api/morpho/search	src/app/api\morpho\search\route.ts:16
+DELETE:
+DELETE	/api/morpho/index	src/app/api\morpho\index\route.ts:27
+DELETE	/api/morpho/search	src/app/api\morpho\search\route.ts:12
+
+=== AM-Vocal Morphology Matrix ===
+Операции:
+POST	/api/vocal-allocation/search	src/app/api\vocal-allocation\search\route.ts:31
+DELETE:
+(нет)
+
+=== Parameter Catalogue ===
+Операции:
+GET	/api/am-parameters-catalogue/status	src/app/api\am-parameters-catalogue\status\route.ts:4
+POST	/api/am-parameters-catalogue/status	src/app/api\am-parameters-catalogue\status\route.ts:5
+POST	/api/am-parameters-catalogue/indexes/rebuild	src/app/api\am-parameters-catalogue\indexes\rebuild\route.ts:2
+POST	/api/am-parameters-catalogue/schema/strip-provenance	src/app/api\am-parameters-catalogue\schema\strip-provenance\route.ts:10
+POST	/api/am-parameters-catalogue/import	src/app/api\am-parameters-catalogue\import\route.ts:6
+GET	/api/am-parameters-catalogue/queue	src/app/api\am-parameters-catalogue\queue\route.ts:4
+POST	/api/am-parameters-catalogue/queue	src/app/api\am-parameters-catalogue\queue\route.ts:5
+GET	/api/am-parameters-catalogue/gaps	src/app/api\am-parameters-catalogue\gaps\route.ts:3
+POST	/api/am-parameters-catalogue/queue/commit	src/app/api\am-parameters-catalogue\queue\commit\route.ts:10
+POST	/api/am-parameters-catalogue/export	src/app/api\am-parameters-catalogue\export\route.ts:9
+PATCH	/api/am-parameters-catalogue/parameters/[technical_name]	src/app/api\am-parameters-catalogue\parameters\[technical_name]\route.ts:4
+GET	/api/am-parameters-catalogue/completeness	src/app/api\am-parameters-catalogue\completeness\route.ts:7
+GET	/api/am-parameters-catalogue/parameters	src/app/api\am-parameters-catalogue\parameters\route.ts:7
+GET	/api/am-parameters-catalogue/completeness/retry-queue	src/app/api\am-parameters-catalogue\completeness\retry-queue\route.ts:12
+POST	/api/am-parameters-catalogue/completeness/retry-queue	src/app/api\am-parameters-catalogue\completeness\retry-queue\route.ts:28
+GET	/api/am-parameters-catalogue/completeness/run	src/app/api\am-parameters-catalogue\completeness\run\route.ts:50
+POST	/api/am-parameters-catalogue/completeness/run	src/app/api\am-parameters-catalogue\completeness\run\route.ts:52
+POST	/api/am-parameters-catalogue/layers/regex	src/app/api\am-parameters-catalogue\layers\regex\route.ts:8
+GET	/api/lexicon	src/app/api\lexicon\route.ts:82
+POST	/api/lexicon	src/app/api\lexicon\route.ts:390
+GET	/api/am-parameters-catalogue/normalization/status	src/app/api\am-parameters-catalogue\normalization\status\route.ts:5
+POST	/api/am-parameters-catalogue/layer-search	src/app/api\am-parameters-catalogue\layer-search\route.ts:13
+POST	/api/lexicon/propose	src/app/api\lexicon\propose\route.ts:7
+GET	/api/am-parameters-catalogue/normalization/stats	src/app/api\am-parameters-catalogue\normalization\stats\route.ts:6
+POST	/api/am-parameters-catalogue/normalization/run	src/app/api\am-parameters-catalogue\normalization\run\route.ts:6
+GET	/api/am-parameters-catalogue/categories	src/app/api\am-parameters-catalogue\categories\route.ts:3
+DELETE:
+DELETE	/api/am-parameters-catalogue/parameters/[technical_name]	src/app/api\am-parameters-catalogue\parameters\[technical_name]\route.ts:8
+
+=== Settings ===
+Операции:
+GET	/api/appearance	src/app/api\appearance\route.ts:8
+PUT	/api/appearance	src/app/api\appearance\route.ts:14
+GET	/api/vram/status	src/app/api\vram\status\route.ts:8
+GET	/api/ui-preferences	src/app/api\ui-preferences\route.ts:32
+PUT	/api/ui-preferences	src/app/api\ui-preferences\route.ts:37
+GET	/api/settings	src/app/api\settings\route.ts:16
+PUT	/api/settings	src/app/api\settings\route.ts:25
+DELETE:
+(нет)
+
+---
+ПРОЧИЕ API, НЕ ОТНЕСЁННЫЕ К 12 РАЗДЕЛАМ
+GET	/api/cactus/worker	src/app/api\cactus\worker\route.ts:14
+GET	/api/white-space	src/app/api\white-space\route.ts:8
+POST	/api/white-space	src/app/api\white-space\route.ts:13
+DELETE	/api/white-space	src/app/api\white-space\route.ts:18
+POST	/api/meta-crystal-v3-lab/validate	src/app/api\meta-crystal-v3-lab\validate\route.ts:7
+POST	/api/meta-crystal-v3-lab/rating	src/app/api\meta-crystal-v3-lab\rating\route.ts:10
+GET	/api/cactus/assets/[...path]	src/app/api\cactus\assets\[...path]\route.ts:12
+POST	/api/meta-crystal-v3-lab/propose	src/app/api\meta-crystal-v3-lab\propose\route.ts:96
+GET	/api/manifest/step3/palette_query	src/app/api\manifest\step3\palette_query\route.ts:7
+POST	/api/tasks/stop/[taskId]	src/app/api\tasks\stop\[taskId]\route.ts:8
+GET	/api/tasks	src/app/api\tasks\route.ts:8
+POST	/api/manifest/step3/diffuse	src/app/api\manifest\step3\diffuse\route.ts:7
+POST	/api/manifest/step2/manifest	src/app/api\manifest\step2\manifest\route.ts:7
+GET	/api/dashboard	src/app/api\dashboard\route.ts:17
+GET	/api/crystals/[id]	src/app/api\crystals\[id]\route.ts:12
+DELETE	/api/crystals/[id]	src/app/api\crystals\[id]\route.ts:70
+POST	/api/manifest/step1/micro_notes	src/app/api\manifest\step1\micro_notes\route.ts:7
+POST	/api/crystals/[id]/favourite	src/app/api\crystals\[id]\favourite\route.ts:12
+GET	/api/crystals	src/app/api\crystals\route.ts:22
+GET	/api/cross-modal/verify	src/app/api\cross-modal\verify\route.ts:8
+POST	/api/cross-modal/verify	src/app/api\cross-modal\verify\route.ts:9
+DELETE	/api/cross-modal/verify	src/app/api\cross-modal\verify\route.ts:19
+POST	/api/cross-modal/transition	src/app/api\cross-modal\transition\route.ts:15
+POST	/api/manifest/isomorphisms/scan	src/app/api\manifest\isomorphisms\scan\route.ts:7
+POST	/api/manifest/embeddings/search	src/app/api\manifest\embeddings\search\route.ts:7
+GET	/api/manifest/isomorphisms/[id]	src/app/api\manifest\isomorphisms\[id]\route.ts:7
+POST	/api/manifest/embeddings/index	src/app/api\manifest\embeddings\index\route.ts:7
+GET	/api/cross-modal/journal/[id]/asset	src/app/api\cross-modal\journal\[id]\asset\route.ts:7
+GET	/api/cross-modal/journal	src/app/api\cross-modal\journal\route.ts:145
+POST	/api/cross-modal/journal	src/app/api\cross-modal\journal\route.ts:157
+DELETE	/api/cross-modal/journal	src/app/api\cross-modal\journal\route.ts:188
+PATCH	/api/cross-modal/journal	src/app/api\cross-modal\journal\route.ts:206
+POST	/api/cross-modal/consensus	src/app/api\cross-modal\consensus\route.ts:17
+GET	/api/cross-modal/bridge	src/app/api\cross-modal\bridge\route.ts:6
+POST	/api/cross-modal/bridge	src/app/api\cross-modal\bridge\route.ts:7
+GET	/api	src/app/api\route.ts:3

@@ -13,6 +13,7 @@ const O = AUTOMATION_SCENARIOS.find((scenario) => scenario.id === "am2-vocal-mat
 const T = AUTOMATION_SCENARIOS.find((scenario) => scenario.id === "am2-vocal-matrix-t")!;
 const Q = AUTOMATION_SCENARIOS.find((scenario) => scenario.id === "am2-flowmusic-export-q")!;
 const AUDIO_PROFILE = AUTOMATION_SCENARIOS.find((scenario) => scenario.id === "audio-analysis-profile")!;
+const PHANTOM = AUTOMATION_SCENARIOS.find((scenario) => scenario.id === "phantom-audio-text-timeline-v3")!;
 
 describe("typed Automation graph", () => {
   it("validates every current built-in scenario against the action port graph contracts", () => {
@@ -58,6 +59,14 @@ describe("typed Automation graph", () => {
     expect(graph.edges.filter((edge) => edge.to === exportStage.stageId && edge.edgeKind === "data").map((edge) => [edge.toPort, edge.kind])).toEqual([
       ["segmentPlan", "segment-plan"], ["banks", "parameter-bank"], ["banks", "parameter-bank"],
     ]);
+  });
+
+  it("connects Phantom V3 to its JSON Automation export through typed bindings", () => {
+    const graph = buildAutomationGraph(PHANTOM.stages);
+    const exporter = PHANTOM.stages.find((stage) => stage.actionId === "result.export_files")!;
+    expect(validateTypedAutomationGraph(PHANTOM.stages)).toEqual([]);
+    expect(portsForStage(exporter)?.inputs.find((port) => port.id === "sources")?.accepts).toContain("flowmusic-timeline-phantom");
+    expect(graph.edges.filter((edge) => edge.to === exporter.stageId && edge.edgeKind === "data")).toContainEqual(expect.objectContaining({ toPort: "sources", kind: "flowmusic-timeline-phantom" }));
   });
 
   it("rejects an incompatible port binding and a missing required input", () => {

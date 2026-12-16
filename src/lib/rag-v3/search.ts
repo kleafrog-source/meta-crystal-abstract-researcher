@@ -171,6 +171,7 @@ export async function searchV3(params: {
   selectedDomainLayers?: string[];
   domainLayerWeights?: Record<string, number>;
   candidateNames?: string[];
+  excludedNames?: string[];
   textIndex?: TextIndexId;
   modelSlotOwner?: string;
   queryEmbedding?: number[];
@@ -204,6 +205,10 @@ export async function searchV3(params: {
   if (params.candidateNames) {
     const allowedNames = new Set(params.candidateNames);
     for (const name of records.keys()) if (!allowedNames.has(name)) records.delete(name);
+  }
+  if (params.excludedNames?.length) {
+    const excludedNames = new Set(params.excludedNames);
+    for (const name of excludedNames) records.delete(name);
   }
 
   const baseQuery = hasExternalEmbedding

@@ -491,6 +491,20 @@ describe("Automation preview data-binding validation", () => {
     expect(await blockers([stage("compare", "text_features.compare_rankings")])).toContain("TEXT_FEATURE_SNAPSHOT_REQUIRED");
   });
 
+  it("allows the dedicated Phantom Timeline V3 result to reach the file exporter", async () => {
+    const phantom = AUTOMATION_SCENARIOS.find((item) => item.id === "phantom-audio-text-timeline-v3")!;
+    const preview = await buildAutomationPreview({
+      scenarioId: phantom.id,
+      draftDefinition: structuredClone(phantom),
+      inputs: { brief: "A short phantom timeline test" },
+    });
+
+    expect(preview.blockers.map((item) => item.code)).not.toContain("DEPENDENCY_SCHEMA_INCOMPATIBLE");
+    expect(preview.plan.stages.map((item) => item.actionId)).toEqual([
+      "phantom.brief.prepare", "phantom.reconstruct", "flowmusic.phantom.export", "flowmusic.phantom.limit", "result.export_files",
+    ]);
+  });
+
   it("rejects deleted artifact references and non-bank artifacts before preview", async () => {
     const { db } = await import("@/lib/db");
     vi.mocked(db.automationArtifact.findMany).mockResolvedValueOnce([{ id: "still-there", kind: "parameter-bank" }] as never);

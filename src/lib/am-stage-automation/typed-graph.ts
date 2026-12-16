@@ -52,9 +52,13 @@ const R_PORTS: Partial<Record<AutomationStageDefinition["actionId"], { inputs: A
     { id: "segmentPlan", kind: "segment-plan", required: true },
     { id: "banks", kind: "parameter-bank", required: true, multiple: true },
   ], outputs: [{ id: "result", kind: "flowmusic-timeline", required: true }, { id: "original", kind: "flowmusic-timeline", required: false }] },
+  "phantom.brief.prepare": { inputs: [], outputs: [{ id: "result", kind: "phantom-window-briefs", required: true }] },
+  "phantom.reconstruct": { inputs: [{ id: "windowBriefs", kind: "phantom-window-briefs", required: true }], outputs: [{ id: "result", kind: "phantom-parameter-timeline", required: true }] },
+  "flowmusic.phantom.export": { inputs: [{ id: "phantomTimeline", kind: "phantom-parameter-timeline", required: true }], outputs: [{ id: "result", kind: "flowmusic-timeline-phantom", required: true }] },
+  "flowmusic.phantom.limit": { inputs: [{ id: "input", kind: "flowmusic-timeline-phantom", required: true }], outputs: [{ id: "result", kind: "flowmusic-timeline-phantom", required: true }, { id: "original", kind: "flowmusic-timeline-phantom", required: false }] },
   "flowmusic.limit": { inputs: [{ id: "input", kind: "flowmusic-timeline", required: true }], outputs: [{ id: "result", kind: "flowmusic-timeline", required: true }, { id: "intermediate", kind: "flowmusic-timeline", required: false }] },
   "result.export_files": { inputs: [
-    { id: "sources", kind: "record-set", required: false, multiple: true, accepts: ["parameter-bank", "brief", "flowmusic-timeline"] },
+    { id: "sources", kind: "record-set", required: false, multiple: true, accepts: ["parameter-bank", "brief", "flowmusic-timeline", "flowmusic-timeline-phantom"] },
     { id: "segmentPlan", kind: "segment-plan", required: false, accepts: ["segment-plan"] },
   ], outputs: [{ id: "result", kind: "automation-export", required: false }] },
   "audio.describe_segments.lfm3": { inputs: [{ id: "segmentPlan", kind: "segment-plan", required: true }], outputs: [{ id: "result", kind: "description", required: true }] },
@@ -210,13 +214,15 @@ export function inputBindingNamesForConnection(
   if (targetAction === "text.gemma.resolved" && sourceAction === "text.gemma.awtd") return ["identityBank", "identityBankB"];
   if (targetAction === "text.limit") return ["text"];
   if (targetAction === "text.assemble") return ["parts"];
-  if (["flow.if", "flow.router", "data.filter", "data.count", "data.split", "data.select", "flowmusic.limit"].includes(targetAction)) return ["input"];
+  if (["flow.if", "flow.router", "data.filter", "data.count", "data.split", "data.select", "flowmusic.limit", "flowmusic.phantom.limit"].includes(targetAction)) return ["input"];
   if (targetAction === "flow.join") return ["inputs"];
   if (targetAction === "result.bundle" && sourceKind === "parameter-bank") return ["source"];
   if (targetAction === "result.bundle" && sourceKind === "automation-export") return ["export"];
   if (targetAction === "result.export_files") return sourceKind === "segment-plan" ? ["segmentPlan"] : ["sources"];
   if (targetAction === "result.bundle" && ["description", "natural-description", "gap-descriptions", "transcription"].includes(String(sourceKind))) return ["description"];
   if (targetAction === "flowmusic.export") return [sourceKind === "segment-plan" ? "segmentPlan" : "banks"];
+  if (targetAction === "flowmusic.phantom.export") return ["phantomTimeline"];
+  if (targetAction === "phantom.reconstruct" && sourceAction === "phantom.brief.prepare") return ["windowBriefs"];
   if (targetAction === "llm.advisor") return ["steps"];
   if (["text.qwen.resolved", "text.gemma.awtd", "text.gemma.resolved", "audio.gemma.awtd", "audio.gemma.resolved", "stage2.server", "vocal_allocation.search"].includes(targetAction)
     && ["brief", "text", "description", "transcription", "reverse-query"].includes(String(sourceKind))) return ["brief"];

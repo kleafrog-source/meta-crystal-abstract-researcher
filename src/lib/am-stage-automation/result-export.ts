@@ -2,6 +2,8 @@ import type { ActiveParameter } from "@/lib/rag-v3/types";
 import { buildMacroExport } from "@/lib/rag-v3/macro-export";
 import { buildPriorityTimeline, type AudioTimelineSegment } from "@/lib/audio-segment-timeline";
 import { FLOWMUSIC_PRIORITY_TIMELINE_V2, serializeFlowmusicTimelineV2 } from "./flowmusic-timeline-v2";
+import { FLOWMUSIC_PRIORITY_TIMELINE_V3_PHANTOM } from "./flowmusic-timeline-v3";
+import { FLOWMUSIC_PHANTOM_CHARACTER_LIMIT, countPhantomTimelineCodePoints } from "./flowmusic-timeline-phantom-v3";
 import { extractParameterValueRows, hasExplicitCurrentValue, summarizeParameterValues } from "./parameter-value-diagnostics";
 
 export interface ExportSource {
@@ -137,8 +139,9 @@ export function buildAutomationResultExports(input: {
   const timelineSources = input.sources.filter(isSegmentBank);
   const flatSources = input.sources.filter((source) => source.kind === "parameter-bank" && !isSegmentBank(source));
   const briefSources = input.sources.filter((source) => source.kind === "brief");
-  const existingTimelines = input.sources.filter((source) => source.kind === "flowmusic-timeline");
+  const existingTimelines = input.sources.filter((source) => source.kind === "flowmusic-timeline" || source.kind === "flowmusic-timeline-phantom");
   const v2Timelines = existingTimelines.filter((source) => object(source.data)?.schema === FLOWMUSIC_PRIORITY_TIMELINE_V2);
+  const phantomV3Timelines = existingTimelines.filter((source) => source.kind === "flowmusic-timeline-phantom" && object(source.data)?.schema === FLOWMUSIC_PRIORITY_TIMELINE_V3_PHANTOM);
 
   if (!input.sources.length && !input.forceTimeline) warnings.push(makeWarning("EXPORT_NO_BOUND_RESULTS: no selected branch or bound producer supplied a result artifact; no empty file was created.", {}));
 
@@ -192,7 +195,15 @@ export function buildAutomationResultExports(input: {
     file.description = { ...file.description, serializedCodePointLength: Array.from(serialized).length, schemaValidation: { ok: true, schema: FLOWMUSIC_PRIORITY_TIMELINE_V2 }, ...(source.description ?? {}) };
     files.push(file);
   }
+  for (const source of phantomV3Timelines) {
+    const serialized = JSON.stringify(source.data);
+    if (countPhantomTimelineCodePoints(serialized) > FLOWMUSIC_PHANTOM_CHARACTER_LIMIT) throw new Error(`FLOWMUSIC_PHANTOM_EXPORT_LIMIT_EXCEEDED: ${countPhantomTimelineCodePoints(serialized)} code points exceed ${FLOWMUSIC_PHANTOM_CHARACTER_LIMIT}; connect flowmusic.phantom.limit before exporting.`);
+    const file = makeFile("priority-timeline-v3-phantom.json", serialized, "json", source.artifactId ? [source.artifactId] : []);
+    file.description = { ...file.description, schemaValidation: { ok: true, schema: FLOWMUSIC_PRIORITY_TIMELINE_V3_PHANTOM }, serializedCodePointLength: countPhantomTimelineCodePoints(serialized), characterLimit: FLOWMUSIC_PHANTOM_CHARACTER_LIMIT, ...(source.description ?? {}) };
+    files.push(file);
+  }
   for (const source of existingTimelines.filter((item) => object(item.data)?.schema !== FLOWMUSIC_PRIORITY_TIMELINE_V2)) {
+    if (source.kind === "flowmusic-timeline-phantom" && object(source.data)?.schema === FLOWMUSIC_PRIORITY_TIMELINE_V3_PHANTOM) continue;
     const data = source.data;
     const serialized = `${JSON.stringify(data, null, 2)}\n`;
     files.push(makeFile(`priority-timeline-${fileNamePart(source.artifactId)}.json`, serialized, "json", source.artifactId ? [source.artifactId] : []));

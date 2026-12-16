@@ -10,6 +10,7 @@ export const AUTOMATION_ACTION_IDS = [
   "text_features.build", "text_features.compare_rankings", "text_features.describe_llm", "text_features.reverse_query", "llm.advisor", "brief.combine_segment_texts",
   "vocal_allocation.search", "flowmusic.export", "flowmusic.limit", "data.merge", "data.intersection", "data.difference", "result.bundle", "result.export_files",
   "data.filter", "data.count", "data.select", "data.split", "flow.if", "flow.router", "flow.join",
+  "phantom.brief.prepare", "phantom.reconstruct", "flowmusic.phantom.export", "flowmusic.phantom.limit",
 ] as const;
 
 export type AutomationActionId = (typeof AUTOMATION_ACTION_IDS)[number];
@@ -56,6 +57,7 @@ export interface AutomationExternalInputs {
     searchMode?: "single" | "transition";
     queryB?: string;
     transitionRatio?: number;
+    phantomAudio?: { durationSeconds: number; windowCount: number; maxWindowSeconds: number };
   };
   selectedArtifactIds?: string[];
 }

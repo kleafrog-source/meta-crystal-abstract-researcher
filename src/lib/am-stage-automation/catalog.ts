@@ -12,6 +12,7 @@ const supported = new Set<AutomationActionId>([
   "text_features.build", "text_features.compare_rankings", "text_features.describe_llm", "text_features.reverse_query", "llm.advisor",
   "brief.combine_segment_texts", "data.merge", "data.intersection", "data.difference",
   "data.filter", "data.count", "data.select", "data.split", "flow.if", "flow.router", "flow.join", "flowmusic.export", "flowmusic.limit", "result.bundle", "result.export_files",
+  "phantom.brief.prepare", "phantom.reconstruct", "flowmusic.phantom.export", "flowmusic.phantom.limit",
 ]);
 
 const capabilityByAction: Partial<Record<AutomationActionId, string>> = {
@@ -30,7 +31,7 @@ const outputKind: Record<AutomationActionId, string> = {
   "stage2.client": "parameter-bank", "stage2.server": "parameter-bank", "audio.describe.lfm3": "description", "audio.describe_segments.lfm3": "description", "audio.describe_gaps.lfm3": "gap-descriptions", "audio.transcribe.lfm3": "transcription",
   "audio.extract_acoustics": "acoustic-analysis", "audio.detect_indic_language": "language-analysis", "audio.assess_vocal_timbre": "voice-analysis",
   "audio.analyze_helm": "helm-analysis", "flowmusic.export": "flowmusic-timeline", "result.export_files": "automation-export", "text_features.build": "text-feature-snapshot", "text_features.compare_rankings": "ranking-variants",
-  "text_features.describe_llm": "natural-description", "text_features.reverse_query": "reverse-query", "llm.advisor": "llm-advice", "brief.combine_segment_texts": "brief", "vocal_allocation.search": "vocal-allocation", "data.merge": "parameter-bank", "data.intersection": "parameter-bank", "data.difference": "parameter-bank", "data.filter": "parameter-bank", "data.count": "record-set", "data.select": "record-set", "data.split": "parameter-bank", "flow.if": "decision", "flow.router": "decision", "flow.join": "parameter-bank", "flowmusic.limit": "flowmusic-timeline", "result.bundle": "run-bundle",
+  "text_features.describe_llm": "natural-description", "text_features.reverse_query": "reverse-query", "llm.advisor": "llm-advice", "brief.combine_segment_texts": "brief", "vocal_allocation.search": "vocal-allocation", "data.merge": "parameter-bank", "data.intersection": "parameter-bank", "data.difference": "parameter-bank", "data.filter": "parameter-bank", "data.count": "record-set", "data.select": "record-set", "data.split": "parameter-bank", "flow.if": "decision", "flow.router": "decision", "flow.join": "parameter-bank", "flowmusic.limit": "flowmusic-timeline", "result.bundle": "run-bundle", "phantom.brief.prepare": "phantom-window-briefs", "phantom.reconstruct": "phantom-parameter-timeline", "flowmusic.phantom.export": "flowmusic-timeline-phantom", "flowmusic.phantom.limit": "flowmusic-timeline-phantom",
 };
 
 function makeStage(scenarioId: string, actionId: AutomationActionId, index: number, requiredForGoal = true, overrides: Partial<AutomationStageDefinition> = {}): AutomationStageDefinition {
@@ -390,7 +391,53 @@ function createFlowmusicExportScenario(): AutomationScenarioDefinition {
   };
 }
 
+const phantomAudioScenario: AutomationScenarioDefinition = (() => {
+  const id = "phantom-audio-text-timeline-v3";
+  const prepareBriefs = makeStage(id, "phantom.brief.prepare", 0, true, {
+    settings: { requested: { maxTokensPerWindow: 120 }, effective: { maxTokensPerWindow: 120 }, origin: "scenario_default" },
+  });
+  const reconstruct = makeStage(id, "phantom.reconstruct", 1, true, {
+    inputBindings: [{ name: "windowBriefs", from: `stage:${prepareBriefs.stageId}`, port: "result" }],
+    settings: { requested: { topK: 90 }, effective: { topK: 90 }, origin: "scenario_default" },
+  });
+  const exportTimeline = makeStage(id, "flowmusic.phantom.export", 2, true, {
+    inputBindings: [
+      { name: "previousStage", from: `stage:${reconstruct.stageId}`, port: "order" },
+      { name: "phantomTimeline", from: `stage:${reconstruct.stageId}`, port: "result" },
+    ],
+  });
+  const limitTimeline = makeStage(id, "flowmusic.phantom.limit", 3, true, {
+    outputDefinitions: [{ port: "result", kind: "flowmusic-timeline-phantom", required: true }, { port: "original", kind: "flowmusic-timeline-phantom", required: false }],
+    inputBindings: [
+      { name: "previousStage", from: `stage:${exportTimeline.stageId}`, port: "order" },
+      { name: "input", from: `stage:${exportTimeline.stageId}`, port: "result" },
+    ],
+    settings: { requested: { maxCodePoints: 32000 }, effective: { maxCodePoints: 32000 }, origin: "scenario_default" },
+  });
+  const exportFiles = makeStage(id, "result.export_files", 4, false, {
+    title: "Export Phantom Timeline V3 JSON",
+    inputBindings: [
+      { name: "previousStage", from: `stage:${limitTimeline.stageId}`, port: "order" },
+      { name: "sources", from: `stage:${limitTimeline.stageId}`, port: "result" },
+    ],
+  });
+  return {
+    id, version: 2,
+    title: "Phantom Audio → text retrieval → FlowMusic Timeline V3 · Phantom",
+    description: "Prepare a separate LLM Brief for each phantom window, run sequential text retrieval without audio models, then compact the dedicated Phantom Timeline V3 export to the 32,000-code-point limit.",
+    goal: "phantom_timeline",
+    acceptedInputs: ["brief_only"],
+    preparationPolicies: { source: "brief-only", audio: "forbidden", windowTraversal: "chronological-sequential", textBanks: ["qwen3", "embeddinggemma2_text"] },
+    stages: [prepareBriefs, reconstruct, exportTimeline, limitTimeline, exportFiles],
+    defaultSettings: { topK: 90, phantomAudio: { durationSeconds: 60, windowCount: 4, maxWindowSeconds: 30 } },
+    requiredResults: ["flowmusic-timeline-phantom"],
+    optionalResults: ["phantom-parameter-timeline", "automation-export"],
+    resultDestinations: ["automation-history", "flowmusic-timeline-v3-phantom", "tri-modal-stage"],
+  };
+})();
+
 const additional: AutomationScenarioDefinition[] = [
+  phantomAudioScenario,
   {
     id: "am2-qwen-reapply-e", version: 1,
     title: "E · Qwen bank → re-apply after manual Stage edits",
@@ -846,6 +893,7 @@ export const ACTION_INDEXES: Partial<Record<AutomationActionId, string[]>> = {
   "text.qwen.resolved": ["composite"], "text.gemma.awtd": ["embeddinggemma2_text"], "text.gemma.resolved": ["embeddinggemma2_text", "composite"],
   "audio.clap.resolved": ["clap"], "spec.siglip.resolved": ["siglip"], "audio.gemma.awtd": ["embeddinggemma2_text"],
   "audio.gemma.resolved": ["embeddinggemma2_text", "composite"], "stage2.server": ["composite"], "vocal_allocation.search": ["composite"],
+  "phantom.reconstruct": ["composite", "embeddinggemma2_text"],
 };
 
 export const ACTION_SUPPORTED = supported;

@@ -7,6 +7,7 @@ import { ChevronRight } from "@/components/icons";
 import { PageRenderer } from "./PageRenderer";
 import { UiLocaleProvider } from "@/lib/ui-i18n";
 import { AutomationStatusSummary } from "./AutomationStatusSummary";
+import { NeedleLauncher, NeedlePanel } from "@/components/needle/NeedlePanel";
 
 function pathnameToPage(pathname: string): PageId {
   if (pathname === "/am-parameters-catalogue") return "amparameterscatalogue";
@@ -73,6 +74,7 @@ function AppShellContent({ initialRenderingPreferences, savedRenderingPreference
   const [inspectorReturnPage, setInspectorReturnPage] = useState<PageId>("dashboard");
   const inspectorReturnHref = useRef("/");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [needleOpen, setNeedleOpen] = useState(false);
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -216,6 +218,8 @@ function AppShellContent({ initialRenderingPreferences, savedRenderingPreference
         setActivePage={handleNavigate}
       />
       </main>
+      <NeedleLauncher onClick={() => setNeedleOpen(true)} />
+      <NeedlePanel open={needleOpen} onOpenChange={setNeedleOpen} />
       {activePage === "runinspector" ? (
         <div className="fixed inset-0 z-[100] bg-background">
           <PageRenderer activePage="runinspector" setActivePage={handleNavigate} onBackFromRunInspector={() => {

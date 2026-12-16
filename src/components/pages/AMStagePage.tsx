@@ -32,6 +32,7 @@ import { ParamToTextWorkbench } from "@/components/am-stage/ParamToTextWorkbench
 import { GemmaMultimodalParameterSearch, type GemmaAudioParameter, type GemmaMultimodalParameterSearchHandle } from "@/components/am-stage/GemmaMultimodalParameterSearch";
 import { AmStageMacroRunner } from "@/components/am-stage/AmStageMacroRunner";
 import { AutomationStageHandoff } from "@/components/am-stage/AutomationStageHandoff";
+import { PhantomTimelineStageResult } from "@/components/am-stage/PhantomTimelineStageResult";
 import { AutomationPage, type AutomationStageInputs } from "@/components/pages/AutomationPage";
 import { GEMMA_AUDIO_DEFAULT_SETTINGS, type GemmaAudioSettings } from "@/lib/gemma-audio-settings";
 import { AutomationViewLoadingStatus } from "@/components/am-stage/AutomationViewLoadingStatus";
@@ -104,6 +105,7 @@ import { isStageApplyAction, restoreMergeImportState, stageArtifactMetadataConsi
 import { computeModalityTrust, DEFAULT_MODALITY_TRUST_CONFIG } from "@/lib/modality-trust";
 import { buildAutomationFlowmusicTimelineV2, FLOWMUSIC_TIMELINE_CHARACTER_LIMIT, limitFlowmusicTimelineV2, serializeFlowmusicTimelineV2 } from "@/lib/am-stage-automation/flowmusic-timeline-v2";
 import { getPlaybackTimeSnapshot, setPlaybackTime, subscribePlaybackTime } from "@/lib/am-stage-playback";
+import { projectPhantomTimelineStageView, type PhantomTimelineStageView, type PhantomTimelineStageWindow } from "@/lib/am-stage-automation/phantom-timeline-stage-view";
 
 type Engine = AudioEngine;
 type AnalysisStatus = AudioAnalysisStatus;
@@ -163,9 +165,9 @@ type AutomationViewResult = {
 
 type MergeApplyPreview = { target: string; counts: { added: number; updated: number; skipped: number }; changes: Array<{ technicalName: string; status: string; reason?: string; source: { sourceArtifactId: string; sourceActionId: string } }>; conflicts: Array<{ technicalName: string; reason: string }> };
 
-function HistoricalParameterBank({ title, parameters }: { title: string; parameters: ActiveParameter[] }) {
+function HistoricalParameterBank({ title, parameters, open = false }: { title: string; parameters: ActiveParameter[]; open?: boolean }) {
   const t = useUiText();
-  return <details className="rounded border border-border/70 p-2">
+  return <details open={open} className="rounded border border-border/70 p-2">
     <summary className="flex cursor-pointer items-center justify-between gap-2 text-[10px]"><span>{t(title)}</span><span>{parameters.length}</span></summary>
     {parameters.length ? <div className="mt-2 max-h-52 space-y-1 overflow-auto" aria-label={`${title} ${t("parameter graph")}`}>
       {parameters.slice(0, 40).map((parameter, index) => {
@@ -185,7 +187,7 @@ function HistoricalParameterBank({ title, parameters }: { title: string; paramet
 interface GraphSeries {
   key: string;
   label: string;
-  source: Engine | "gemmaAudioAwtd" | "gemmaValues";
+  source: Engine | "gemmaAudioAwtd" | "gemmaValues" | "phantomQwen" | "phantomGemmaText";
   values: Array<{ time: number; value: number; min: number; max: number }>;
   movement: number;
 }
@@ -320,6 +322,7 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
   }, []);
   const [automationViewLoading, setAutomationViewLoading] = useState(false);
   const [historicalFragmentId, setHistoricalFragmentId] = useState("");
+  const [phantomWindowSelection, setPhantomWindowSelection] = useState<{ artifactId: string; windowId: string } | null>(null);
   const [automationApplyAudioOpen, setAutomationApplyAudioOpen] = useState(false);
   const [automationApplyAudioBusy, setAutomationApplyAudioBusy] = useState(false);
   const [mergeImportState, setMergeImportState] = useState<MergeImportState | null>(null);
@@ -1673,6 +1676,33 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
   const historicalBankParameters = automationViewResult
     ? extractStageBankParameters(automationViewResult.data, historicalFragmentId)
     : [];
+  const phantomTimelineView: PhantomTimelineStageView | null = useMemo(() => {
+    const result = automationViewResult;
+    if (!result || !result.artifactContractConsistent || result.status !== "succeeded" || !result.attemptId || result.attemptId !== result.successfulAttemptId) return null;
+    return projectPhantomTimelineStageView(result.data);
+  }, [automationViewResult]);
+  const selectedPhantomWindow = phantomTimelineView?.windows.find((window) => window.id === phantomWindowSelection?.windowId && automationViewResult?.artifactId === phantomWindowSelection.artifactId) ?? phantomTimelineView?.windows[0] ?? null;
+  const selectPhantomWindow = (id: string) => {
+    setPhantomWindowSelection(automationViewResult ? { artifactId: automationViewResult.artifactId, windowId: id } : null);
+    const window = phantomTimelineView?.windows.find((item) => item.id === id);
+    if (window) {
+      const time = (window.startSeconds + window.endSeconds) / 2;
+      setPlaybackTime(time);
+      setCurrentTime(time);
+    }
+  };
+  const toPhantomStageParameters = (rows: unknown[] | undefined): ActiveParameter[] => (rows ?? []).flatMap((value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+    const row = value as Record<string, unknown>;
+    if (typeof row.technical_name !== "string") return [];
+    const validElement = ["Range", "Select", "Toggle", "Text", "Array", "String"].includes(String(row.ui_element));
+    const finiteNumber = (item: unknown) => typeof item === "number" && Number.isFinite(item);
+    const valueOrUndefined = (item: unknown) => typeof item === "string" || finiteNumber(item) ? item : undefined;
+    const source = ["numeric", "value_anchor", "morpho_value_anchor", "embedding_candidate", "lexical", "relation", "axis", "retrieval", "not_generated", "unselected", "default", "neutral", "audio_similarity", "consensus", "transition", "stage2", "manual"].includes(String(row.source)) ? row.source as ActiveParameter["source"] : "embedding_candidate";
+    return [{ ...row, technical_name: row.technical_name, category: typeof row.category === "string" ? row.category : "Unclassified", sub_category: typeof row.sub_category === "string" ? row.sub_category : "", ui_element: validElement ? row.ui_element as ActiveParameter["ui_element"] : "Text", default: valueOrUndefined(row.default), suggested_value: valueOrUndefined(row.suggested_value ?? row.selected_value), current_value: valueOrUndefined(row.current_value ?? row.selected_value ?? row.suggested_value), source, detail: typeof row.detail === "string" ? row.detail : "Phantom Timeline artifact", lyria_prompt_tags: Array.isArray(row.lyria_prompt_tags) ? row.lyria_prompt_tags.filter((item): item is string => typeof item === "string") : [], semantic_keywords: Array.isArray(row.semantic_keywords) ? row.semantic_keywords.filter((item): item is string => typeof item === "string") : [], similarity: finiteNumber(row.similarity) ? row.similarity : 0, axes: Array.isArray(row.axes) ? row.axes.filter((item): item is string => typeof item === "string") : [], retrieval_scope: typeof row.retrieval_scope === "string" ? row.retrieval_scope as ActiveParameter["retrieval_scope"] : "sound" } as ActiveParameter];
+  });
+  const phantomQwenParameters = selectedPhantomWindow ? toPhantomStageParameters(selectedPhantomWindow.qwen) : [];
+  const phantomGemmaTextParameters = selectedPhantomWindow ? toPhantomStageParameters(selectedPhantomWindow.gemmaText) : [];
   const historicalAudioText = automationViewResult
     ? projectHistoricalAudioText(automationViewResult.actionId, automationViewResult.data)
     : null;
@@ -1789,6 +1819,7 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
                 <details data-am-stage-layer="L0" data-am-stage-zone="node-seek" className="am-stage-node-seek-column min-w-0 rounded-lg border border-white/10 bg-black/30 p-2" aria-label="Parameter timeline node seek">
                   <summary className="flex cursor-pointer list-none items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-zinc-400 [&::-webkit-details-marker]:hidden"><AMIcon name="audioToParameter" size="sm" bright />Node seek · Parameter Timeline · {formatTime(currentTime)}<ChevronDown className="am-stage-disclosure-chevron ml-auto size-3.5" /></summary>
                   <div className="mt-1 flex w-full min-w-0 flex-nowrap gap-1 overflow-x-auto pb-1">{segments.map((segment, index) => { const atWindow = (parameter: ActiveParameter) => { const window = (parameter as ActiveParameter & { source_window?: { offset_seconds: number; duration_seconds: number } }).source_window; return window ? window.offset_seconds < segment.offset + segment.duration && window.offset_seconds + window.duration_seconds > segment.offset : index === 0; }; const awtdCount = gemmaAudioAwtd.filter(atWindow).length; const valueCount = gemmaAudioResolved.filter(atWindow).length; return <button key={`${segment.time}-${index}`} type="button" onClick={() => seekToSegment(segment)} aria-current={Math.abs(currentTime - segment.time) < 0.05 ? "time" : undefined} className={`min-w-28 shrink-0 rounded border px-2 py-1.5 text-left text-[10px] ${Math.abs(currentTime - segment.time) < 0.05 ? "border-white bg-white/10 text-white" : "border-white/10 bg-black/40 text-zinc-400"}`}><div className="font-mono">{formatTime(segment.time)}</div><div className="mt-1 flex gap-1"><span className={`rounded border px-1 ${statusClass(segment.clapStatus)}`}>{modelRoleGlyph(modelAliases, "clap")} {segment.clap.length}</span><span className={`rounded border px-1 ${statusClass(segment.siglipStatus)}`}>{modelRoleGlyph(modelAliases, "siglip2")} {segment.siglip.length}</span>{awtdCount ? <span className="rounded border border-fuchsia-400/30 px-1 text-fuchsia-200">{modelRoleGlyph(modelAliases, "multimodalEmbedding", "A")} {awtdCount}</span> : null}{valueCount ? <span className="rounded border border-cyan-400/30 px-1 text-cyan-200">{modelRoleGlyph(modelAliases, "multimodalEmbedding", "V")} {valueCount}</span> : null}</div></button>; })}</div>
+                  {phantomTimelineView ? <div className="mt-2 border-t border-violet-400/20 pt-2" aria-label="Phantom windows node seek"><div className="mb-1 font-mono text-[9px] uppercase tracking-wider text-violet-300">Phantom windows · read-only result</div><div className="flex w-full min-w-0 flex-nowrap gap-1 overflow-x-auto pb-1">{phantomTimelineView.windows.map((window) => <button key={window.id} type="button" onClick={() => selectPhantomWindow(window.id)} aria-pressed={selectedPhantomWindow?.id === window.id} className={`min-w-36 shrink-0 rounded border px-2 py-1.5 text-left text-[10px] ${selectedPhantomWindow?.id === window.id ? "border-violet-300 bg-violet-950/50 text-violet-100" : "border-violet-400/20 bg-black/40 text-zinc-400"}`}><div className="font-mono">{formatTime(window.startSeconds)}–{formatTime(window.endSeconds)}</div><div className="mt-1 flex gap-1"><span className="rounded border border-cyan-400/30 px-1 text-cyan-200">Q {window.qwen.length}</span><span className="rounded border border-violet-400/30 px-1 text-violet-200">G {window.gemmaText.length}</span></div></button>)}</div></div> : null}
                 </details>
               </div>
             </div>
@@ -1800,7 +1831,7 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
             <section id="am-stage-extract" data-am-stage-layer="L1" className="am-stage-extract-column min-w-0 space-y-3">
               <h2 className="am-stage-module-heading"><span>02</span>{t("Extract")}</h2>
               <BriefLlmAssistant onApply={setV3Query} />
-              <SemanticSearch primaryLabel="Brief" secondaryLabel="Transition" collapsible dataScope="am-stage" selectedDomainLayers={selectedLayers} onSearchResults={handleTextSearchResults} onTextIndexChange={selectTextBank} />
+              <SemanticSearch primaryLabel="Brief" secondaryLabel="Transition" collapsible dataScope="am-stage" selectedDomainLayers={selectedLayers} onSearchResults={handleTextSearchResults} onTextIndexChange={selectTextBank} primaryValueOverride={selectedPhantomWindow?.brief} primaryReadOnly={Boolean(selectedPhantomWindow)} />
               <GemmaMultimodalParameterSearch ref={gemmaSearchRef} audioFile={file} selectedLayers={selectedLayers} selectedRange={{ startSeconds: analysisStart, endSeconds: analysisEnd || audioDuration }} onSettingsChange={updateGemmaAudioSettings} onResults={(parameters, modality) => { if (modality === "audio") setGemmaAudioAwtd(parameters); else setGemmaSpectrogramBank(parameters); }} onViewBank={(modality) => { const details = gemmaBanksDisclosureRef.current; if (details) details.open = true; document.getElementById(modality === "audio" ? "audio-gemma-awtd-bank" : "spectrogram-gemma-bank")?.scrollIntoView({ behavior: "smooth", block: "center" }); }} spectrogramFrame={activeSiglipSegment?.siglipPreview ? { dataUrl: activeSiglipSegment.siglipPreview.dataUrl, offset: activeSiglipSegment.offset } : undefined} />
               <details open={disclosureOpen("analysis-controls")} onToggle={(event) => setDisclosureOpen("analysis-controls", event.currentTarget.open)} data-am-stage-disclosure="analysis-controls" className="rounded-lg border border-white/10 bg-black/30 p-3">
             <summary className="flex list-none cursor-pointer items-center gap-2 font-mono text-xs uppercase tracking-wider text-zinc-300 [&::-webkit-details-marker]:hidden"><AMIcon name="settings" size="sm" bright />Analysis controls · sampling, time gate, CLAP / SigLIP2, Continue<ChevronDown className="am-stage-disclosure-chevron size-3.5" /></summary>
@@ -2132,13 +2163,13 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
               </section>}
               {automationApplyAudioOpen && automationViewResult?.audio && <div className="fixed inset-0 z-[88] grid place-items-center bg-black/75 p-4" role="presentation"><section role="dialog" aria-modal="true" aria-labelledby="automation-apply-audio-title" className="w-full max-w-md space-y-3 rounded-lg border border-amber-400/40 bg-zinc-950 p-4 shadow-xl"><h2 id="automation-apply-audio-title" className="font-mono text-sm font-semibold">{t("Apply historical audio context?")}</h2><p className="text-xs text-muted-foreground">{t("This replaces the current Work Axis audio, range, Brief, saved segment windows and their Automation banks. Save the Stage session to persist these results. The saved Run is unchanged.")}</p><div className="flex justify-end gap-2"><Button size="sm" variant="ghost" onClick={() => setAutomationApplyAudioOpen(false)} disabled={automationApplyAudioBusy}>{t("Cancel")}</Button><Button size="sm" variant="outline" className="border-amber-400/50 bg-amber-950/30 text-amber-100 hover:bg-amber-900/40" onClick={() => void applyAutomationAudioContext()} disabled={automationApplyAudioBusy}><Upload className="mr-1 size-3.5" />{automationApplyAudioBusy ? t("Applying…") : t("Replace Work Axis with this audio context")}</Button></div></section></div>}
               <h2 className="am-stage-module-heading"><span>04</span>{t("Project")}</h2>
-              {automationViewResult && <section className="rounded-md border border-cyan-400/30 bg-cyan-950/10 p-2" aria-label={t("Automation result view")}><div className="flex flex-wrap items-center justify-between gap-2 text-xs"><strong>{t("Automation result · view only")}</strong><Link href={`/automation?run=${encodeURIComponent(automationViewResult.runId)}`} className="underline">{t("Open Automation")}</Link></div><div className="mt-1 text-[10px] text-muted-foreground">{automationViewResult.runTitle} · {automationViewResult.scenarioId} v{automationViewResult.scenarioVersion} · Run {automationViewResult.runId.slice(0, 8)} · {automationViewResult.stageId} · {automationViewResult.actionId} · {automationViewResult.kind}{automationViewResult.outputPort ? ` · port ${automationViewResult.outputPort}` : ""} · {automationViewResult.status} · {automationViewResult.kind === "parameter-bank" ? `${historicalBankParameters.length} parameters` : "parameter count n/a"}</div>{briefViewArtifact ? <AutomationBriefResult artifact={briefViewArtifact} selection={briefSelection} selectionCurrent={briefSelectionCurrent} currentText={v3Query} targetSessionId={activeSession?.id ?? null} importState={briefImportState} onApply={applyViewedBriefArtifact} /> : null}{historicalQwenParameters ? <div className="mt-2"><HistoricalParameterBank title="Qwen3 parameter bank" parameters={historicalQwenParameters} /></div> : null}{automationViewResult.actionId === "stage2.client" && automationViewResult.artifactContractConsistent && automationViewResult.attemptId === automationViewResult.successfulAttemptId && automationViewResult.schemaVersion === 1 && automationViewResult.kind === "parameter-bank" && automationViewResult.bankId === "client-stage2" && automationViewResult.pass === "client-smooth" && automationViewResult.validity === "valid" ? <HistoricalClientStage2Results data={automationViewResult.data} artifactId={automationViewResult.artifactId} inputRefs={automationViewResult.inputRefs} labels={{ section: t("Historical client Stage-2 result"), title: t("Client Stage-2 consensus · read only"), artifact: t("Artifact"), inputs: t("Input artifacts"), parameter: t("Parameter"), segment: t("Segment"), frame: t("Source frame"), value: t("Current / suggested value"), empty: t("No valid consensus rows in this artifact") }} /> : null}{automationViewResult.fragments?.length && activeHistoricalFragment ? <div className="mt-2 space-y-2 rounded border border-border/60 p-2" data-am-stage-historical-fragments>
+              {automationViewResult && <section className="rounded-md border border-cyan-400/30 bg-cyan-950/10 p-2" aria-label={t("Automation result view")}><div className="flex flex-wrap items-center justify-between gap-2 text-xs"><strong>{t("Automation result · view only")}</strong><Link href={`/automation?run=${encodeURIComponent(automationViewResult.runId)}`} className="underline">{t("Open Automation")}</Link></div><div className="mt-1 text-[10px] text-muted-foreground">{automationViewResult.runTitle} · {automationViewResult.scenarioId} v{automationViewResult.scenarioVersion} · Run {automationViewResult.runId.slice(0, 8)} · {automationViewResult.stageId} · {automationViewResult.actionId} · {automationViewResult.kind}{automationViewResult.outputPort ? ` · port ${automationViewResult.outputPort}` : ""} · {automationViewResult.status} · {automationViewResult.kind === "parameter-bank" ? `${historicalBankParameters.length} parameters` : "parameter count n/a"}</div>{briefViewArtifact ? <AutomationBriefResult artifact={briefViewArtifact} selection={briefSelection} selectionCurrent={briefSelectionCurrent} currentText={v3Query} targetSessionId={activeSession?.id ?? null} importState={briefImportState} onApply={applyViewedBriefArtifact} /> : null}{historicalQwenParameters ? <div className="mt-2"><HistoricalParameterBank title="Qwen3 parameter bank" parameters={historicalQwenParameters} /></div> : null}{automationViewResult.actionId === "stage2.client" && automationViewResult.artifactContractConsistent && automationViewResult.attemptId === automationViewResult.successfulAttemptId && automationViewResult.schemaVersion === 1 && automationViewResult.kind === "parameter-bank" && automationViewResult.bankId === "client-stage2" && automationViewResult.pass === "client-smooth" && automationViewResult.validity === "valid" ? <HistoricalClientStage2Results data={automationViewResult.data} artifactId={automationViewResult.artifactId} inputRefs={automationViewResult.inputRefs} labels={{ section: t("Historical client Stage-2 result"), title: t("Client Stage-2 consensus · read only"), artifact: t("Artifact"), inputs: t("Input artifacts"), parameter: t("Parameter"), segment: t("Segment"), frame: t("Source frame"), value: t("Current / suggested value"), empty: t("No valid consensus rows in this artifact") }} /> : null}<PhantomTimelineStageResult data={automationViewResult.data} artifactId={automationViewResult.artifactId} />{automationViewResult.fragments?.length && activeHistoricalFragment ? <div className="mt-2 space-y-2 rounded border border-border/60 p-2" data-am-stage-historical-fragments>
                   <label className="flex items-center justify-between gap-2 text-[10px]"><span>{t("Historical fragment results")}</span><select className="h-7 max-w-[70%] rounded border border-border bg-background px-2" aria-label={t("Selected fragment")} value={activeHistoricalFragment.id} onChange={(event) => setHistoricalFragmentId(event.target.value)}>{automationViewResult.fragments.map((fragment) => <option key={fragment.id} value={fragment.id}>{fragment.id} · {fragment.startSeconds.toFixed(2)}–{fragment.endSeconds.toFixed(2)} s</option>)}</select></label>
                   <div className="grid gap-1 sm:grid-cols-3"><HistoricalParameterBank title="Gemma audio bank" parameters={activeHistoricalFragment.banks.gemmaAudio} /><HistoricalParameterBank title="CLAP bank" parameters={activeHistoricalFragment.banks.clap} /><HistoricalParameterBank title="SigLIP bank" parameters={activeHistoricalFragment.banks.siglip} /></div>
                   <HistoricalAudioDescriptionsView descriptions={activeHistoricalFragment.audioDescriptions} labels={{ section: t("Historical audio descriptions"), title: t("LFM3 audio descriptions"), artifact: t("Artifact"), unknown: t("unknown"), target: t("Target node"), evidence: t("Audio evidence window") }} />
                   <details className="rounded border border-border/70 p-2"><summary className="cursor-pointer text-[10px]">{t("Reverse query")}</summary><div className="mt-1 space-y-1 text-[10px]"><p><strong>EN</strong> · {activeHistoricalFragment.reverseQuery?.en ?? t("No results for this fragment")}</p><p><strong>RU</strong> · {activeHistoricalFragment.reverseQuery?.ru ?? t("No results for this fragment")}</p></div></details>
                   <details className="rounded border border-border/70 p-2"><summary className="cursor-pointer text-[10px]">{t("Interpretation")}</summary><div className="mt-1 space-y-1 text-[10px]"><p><strong>EN</strong> · {activeHistoricalFragment.interpretation?.en ?? t("No results for this fragment")}</p><p><strong>RU</strong> · {activeHistoricalFragment.interpretation?.ru ?? t("No results for this fragment")}</p></div></details>
-                </div> : null}<details className="mt-2 rounded border border-border/50 p-2"><summary className="cursor-pointer text-[10px]">{t("Raw result data")}</summary><pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words text-[10px]">{JSON.stringify(automationViewResult.data, null, 2)}</pre></details><Button size="sm" variant="outline" className="mt-2 h-8 border-cyan-400/50 bg-cyan-950/30 text-xs text-cyan-100 hover:bg-cyan-900/40" disabled={!automationViewResult || !automationViewResult.artifactContractConsistent || automationViewResult.attemptId !== automationViewResult.successfulAttemptId || automationViewResult.actionId !== "text.qwen.resolved" || automationViewResult.kind !== "parameter-bank" || automationViewResult.schemaVersion !== 1 || automationViewResult.bankId !== "qwen-text" || automationViewResult.pass !== "resolved" || automationViewResult.validity !== "valid" || automationViewResult.attemptId !== automationViewResult.successfulAttemptId || !historicalQwenParameters?.length} onClick={applyViewedQwenArtifact}><span aria-hidden="true" className="mr-1 inline-grid size-4 place-items-center rounded-full bg-cyan-300 text-[10px] font-bold text-cyan-950">1</span><Upload className="mr-1 size-3.5" />Add missing parameters to Qwen3 ParameterBank</Button><p className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground"><span aria-hidden="true" className="inline-grid size-4 shrink-0 place-items-center rounded-full border border-border text-[9px]">2</span><Save className="size-3" />{t("Only missing parameters are added; existing values and manual edits are preserved. Save the Stage session to persist this change.")}</p>
+                </div> : null}<details className="mt-2 rounded border border-border/50 p-2"><summary className="cursor-pointer text-[10px]">{t("Raw result data")}</summary><pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words text-[10px]">{JSON.stringify(automationViewResult.data, null, 2)}</pre></details><PhantomTimelineStageResult data={automationViewResult.data} artifactId={automationViewResult.artifactId} selectedWindowId={selectedPhantomWindow?.id} onWindowChange={selectPhantomWindow} /><Button size="sm" variant="outline" className="mt-2 h-8 border-cyan-400/50 bg-cyan-950/30 text-xs text-cyan-100 hover:bg-cyan-900/40" disabled={!automationViewResult || !automationViewResult.artifactContractConsistent || automationViewResult.attemptId !== automationViewResult.successfulAttemptId || automationViewResult.actionId !== "text.qwen.resolved" || automationViewResult.kind !== "parameter-bank" || automationViewResult.schemaVersion !== 1 || automationViewResult.bankId !== "qwen-text" || automationViewResult.pass !== "resolved" || automationViewResult.validity !== "valid" || automationViewResult.attemptId !== automationViewResult.successfulAttemptId || !historicalQwenParameters?.length} onClick={applyViewedQwenArtifact}><span aria-hidden="true" className="mr-1 inline-grid size-4 place-items-center rounded-full bg-cyan-300 text-[10px] font-bold text-cyan-950">1</span><Upload className="mr-1 size-3.5" />Add missing parameters to Qwen3 ParameterBank</Button><p className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground"><span aria-hidden="true" className="inline-grid size-4 shrink-0 place-items-center rounded-full border border-border text-[9px]">2</span><Save className="size-3" />{t("Only missing parameters are added; existing values and manual edits are preserved.")}</p>
                 {isStageApplyAction(automationViewResult.actionId) ? <div className="mt-2 space-y-2 rounded border border-violet-400/30 p-2" data-merge-stage-apply><div className="text-[10px]">Цель: <code>v3.active_parameters</code> · источник artifact {automationViewResult.artifactId.slice(0, 12)} · политика: добавить отсутствующие, сохранить существующие и tombstoned значения.</div><Button size="sm" variant="outline" className="border-cyan-400/50 bg-cyan-950/30 text-cyan-100 hover:bg-cyan-900/40" disabled={!activeSession || sessionDirty || mergeApplyBusy || !automationViewResult.artifactContractConsistent || automationViewResult.attemptId !== automationViewResult.successfulAttemptId || automationViewResult.kind !== "parameter-bank" || automationViewResult.schemaVersion !== 1 || (automationViewResult.actionId === "data.merge" ? automationViewResult.bankId !== "merged" || automationViewResult.pass !== "merge" : automationViewResult.actionId === "data.intersection" ? automationViewResult.bankId !== "intersection" || automationViewResult.pass !== "intersection" : automationViewResult.actionId === "data.difference" ? automationViewResult.bankId !== "difference" || automationViewResult.pass !== "difference" : automationViewResult.actionId === "data.select" ? automationViewResult.bankId != null || automationViewResult.pass != null || automationViewResult.effectiveSettings?.mode !== "parameters_by_name" : automationViewResult.actionId === "flow.join" ? automationViewResult.bankId != null || automationViewResult.pass != null : automationViewResult.actionId === "stage2.server" ? automationViewResult.bankId !== "server-stage2" || automationViewResult.pass !== "stage2" : automationViewResult.actionId === "vocal_allocation.search" ? automationViewResult.bankId !== "vocal-allocation" || automationViewResult.pass !== "explicit-assignments" : automationViewResult.actionId === "data.split" ? !automationViewResult.outputPort || !Array.isArray(automationViewResult.effectiveSettings?.channels) : false) || automationViewResult.validity !== "valid"} onClick={() => void requestMergePreview()}><span aria-hidden="true" className="mr-1 inline-grid size-4 place-items-center rounded-full bg-cyan-300 text-[10px] font-bold text-cyan-950">1</span><Eye className="mr-1 size-3.5" />{mergeApplyBusy ? "Проверяю…" : "Preview Stage Apply · v3.active_parameters"}</Button>{!activeSession ? <p className="text-[10px] text-amber-200">Сначала откройте или сохраните Stage-сессию.</p> : sessionDirty ? <p className="text-[10px] text-amber-200">Сначала сохраните текущую сессию, затем создайте preview.</p> : null}{mergeApplyError ? <p role="alert" className="text-[10px] text-rose-300">{mergeApplyError}</p> : null}{mergeApplyPreview ? <div className="space-y-1 rounded border border-border/60 p-2"><div className="text-[10px]">Источник: {mergeApplyPreview.source.artifactId} · target: {mergeApplyPreview.preview.target}</div><div className="text-[10px]">Добавлено {mergeApplyPreview.preview.counts.added} · обновлено {mergeApplyPreview.preview.counts.updated} · пропущено {mergeApplyPreview.preview.counts.skipped}</div><ul className="max-h-32 space-y-0.5 overflow-auto text-[10px]">{mergeApplyPreview.preview.changes.map((change) => <li key={change.technicalName} className="font-mono">{change.status} · {change.technicalName}{change.reason ? ` · ${change.reason}` : ""} · winner ${change.source.sourceActionId}/${change.source.sourceArtifactId.slice(0, 8)}</li>)}</ul>{mergeApplyPreview.preview.conflicts.length ? <p className="text-[10px] text-amber-200">Конфликты: {mergeApplyPreview.preview.conflicts.map((item) => `${item.technicalName} (${item.reason})`).join(", ")}</p> : null}<div className="flex flex-wrap items-center gap-2"><Button size="sm" className="bg-emerald-700 text-white hover:bg-emerald-600" disabled={mergeApplyBusy} onClick={() => void confirmMergeApply()}><span aria-hidden="true" className="mr-1 inline-grid size-4 place-items-center rounded-full bg-white text-[10px] font-bold text-emerald-800">2</span><CheckCircle2 className="mr-1 size-3.5" />Confirm Stage Apply</Button><Button size="sm" variant="outline" className="border-border/80 text-muted-foreground" disabled={mergeApplyBusy} onClick={() => void requestMergePreview()}><RefreshCw className="mr-1 size-3.5" />Обновить preview</Button><span className="text-[10px] text-muted-foreground">3 · Сохраните Stage-сессию, чтобы закрепить изменение.</span></div></div> : null}{mergeImportState && v3Session.activeParameters.some((row) => mergeImportState?.provenance[row.technical_name]) ? <div className="space-y-1 border-t border-border/60 pt-2"><div className="text-[10px] font-medium">Импортированные Automation-параметры Stage</div><ul className="space-y-1 text-[10px]">{v3Session.activeParameters.filter((row) => mergeImportState?.provenance[row.technical_name]).map((row) => <li key={row.technical_name} className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate font-mono">{row.technical_name} = {String(row.current_value)} · {mergeImportState?.provenance[row.technical_name]?.status}</span><Button size="sm" variant="ghost" disabled={sessionDirty || !activeSession} onClick={() => { pendingMergeDeletesRef.current.add(row.technical_name); removeV3Parameter(row.technical_name); setNotice("Параметр удалён из текущего состояния. Сохраните сессию, чтобы записать tombstone."); }}>Удалить</Button></li>)}</ul></div> : null}</div> : null}</section>}
               {automationViewResult && historicalAudioText ? <HistoricalAudioTextView actionId={automationViewResult.actionId as "audio.describe.lfm3" | "audio.transcribe.lfm3"} text={historicalAudioText.text} model={historicalAudioText.model} runtime={historicalAudioText.runtime} labels={{ section: t("Historical audio text"), description: t("Historical audio description"), transcription: t("Historical transcription") }} /> : null}
               <AutomationViewLoadingStatus loading={automationViewLoading} />
@@ -2246,10 +2277,13 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
               segments={gemmaTimelineSegments}
               textParameters={v3Parameters}
               selectedLayers={selectedLayers}
-              duration={audioDuration}
+              duration={phantomTimelineView?.durationSeconds ?? audioDuration}
               showClap={showClap}
               showSiglip={showSiglip}
               view={timelineView}
+              phantomTimeline={phantomTimelineView}
+              selectedPhantomWindowId={selectedPhantomWindow?.id}
+              onSelectPhantomWindow={selectPhantomWindow}
             />
           </details>
           </div>
@@ -2272,8 +2306,8 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
             <ParameterBank dataScope="am-stage" title="SigLIP2 Spectrogram Parameters" icon="morpho" bankId="siglip2" accent="fuchsia" parameters={visibleSiglip} viewMode={siglipBankViewMode} titleOrder={titleOrder} onViewModeChange={setSiglipBankViewMode} useDomainLayerColors onChange={(name, value) => updateValue("siglip", name, value)} onRemove={(name) => removeValue("siglip", name)} />
           </section>
           <section className="am-stage-text-bank-column grid min-w-0 gap-2 xl:grid-cols-2" data-am-stage-layer="L3">
-            <ParameterBank dataScope="am-stage" title={`Qwen3 · Text parameters · ${textBanks.qwen3.length}`} icon="search" bankId="qwen3" accent="cyan" parameters={textBanks.qwen3} viewMode={textBankViewMode} titleOrder={titleOrder} onViewModeChange={setTextBankViewMode} useDomainLayerColors allowRemove onChange={(name, value) => updateTextBank("qwen3", name, value)} onRemove={(name) => removeTextBankParameter("qwen3", name)} />
-            <ParameterBank dataScope="am-stage" title={`EmbeddingGemma 2 · Text parameters · ${textBanks.embeddinggemma2.length}`} icon="search" bankId="gemma" accent="fuchsia" parameters={textBanks.embeddinggemma2} viewMode={textBankViewMode} titleOrder={titleOrder} onViewModeChange={setTextBankViewMode} useDomainLayerColors onChange={(name, value) => updateTextBank("embeddinggemma2", name, value)} onRemove={(name) => removeTextBankParameter("embeddinggemma2", name)} />
+            {phantomTimelineView ? <HistoricalParameterBank open title={`Qwen3 · Text parameters · Phantom window · ${phantomQwenParameters.length}`} parameters={phantomQwenParameters} /> : <ParameterBank dataScope="am-stage" title={`Qwen3 · Text parameters · ${textBanks.qwen3.length}`} icon="search" bankId="qwen3" accent="cyan" parameters={textBanks.qwen3} viewMode={textBankViewMode} titleOrder={titleOrder} onViewModeChange={setTextBankViewMode} useDomainLayerColors allowRemove onChange={(name, value) => updateTextBank("qwen3", name, value)} onRemove={(name) => removeTextBankParameter("qwen3", name)} />}
+            {phantomTimelineView ? <HistoricalParameterBank open title={`EmbeddingGemma · Text parameters · Phantom window · ${phantomGemmaTextParameters.length}`} parameters={phantomGemmaTextParameters} /> : <ParameterBank dataScope="am-stage" title={`EmbeddingGemma 2 · Text parameters · ${textBanks.embeddinggemma2.length}`} icon="search" bankId="gemma" accent="fuchsia" parameters={textBanks.embeddinggemma2} viewMode={textBankViewMode} titleOrder={titleOrder} onViewModeChange={setTextBankViewMode} useDomainLayerColors onChange={(name, value) => updateTextBank("embeddinggemma2", name, value)} onRemove={(name) => removeTextBankParameter("embeddinggemma2", name)} />}
           </section>
           <details ref={gemmaBanksDisclosureRef} data-am-stage-disclosure="gemma-resolved-banks" className="min-w-0 rounded-lg border border-violet-400/20 bg-black/25 p-2">
             <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-violet-200 [&::-webkit-details-marker]:hidden">Gemma value-pass banks · text {gemmaTextResolved.length} · audio AWTD {gemmaAudioAwtd.length} / resolved {gemmaAudioResolved.length}<ChevronDown className="am-stage-disclosure-chevron ml-auto size-3.5" /></summary>
@@ -2384,6 +2418,9 @@ function ParameterTimelineGraph({
   showClap,
   showSiglip,
   view,
+  phantomTimeline,
+  selectedPhantomWindowId,
+  onSelectPhantomWindow,
 }: {
   segments: Array<{ time: number; clap: ActiveParameter[]; siglip: ActiveParameter[]; gemmaAudioAwtd?: ActiveParameter[]; gemmaValues?: ActiveParameter[] }>;
   textParameters: ActiveParameter[];
@@ -2392,6 +2429,9 @@ function ParameterTimelineGraph({
   showClap: boolean;
   showSiglip: boolean;
   view: "modality" | "layer";
+  phantomTimeline: PhantomTimelineStageView | null;
+  selectedPhantomWindowId?: string;
+  onSelectPhantomWindow: (id: string) => void;
 }) {
   const t = useUiText();
   const aliases = useModelAliases();
@@ -2452,11 +2492,14 @@ function ParameterTimelineGraph({
     return candidates.sort((a, b) => b.movement - a.movement).slice(0, 24);
   }, [segments, showClap, showSiglip]);
 
+  if (phantomTimeline) return <PhantomParameterTimeline view={phantomTimeline} selectedWindowId={selectedPhantomWindowId} onSelectWindow={onSelectPhantomWindow} />;
+
   if (!duration || (view === "modality" ? !series.length : !lanes.length))
     return (
-      <div className="mt-3 h-44 rounded border border-white/10 bg-black" aria-label={t("Пустая временная шкала параметров")} />
+      <>{phantomTimeline ? <PhantomParameterTimeline view={phantomTimeline} selectedWindowId={selectedPhantomWindowId} onSelectWindow={onSelectPhantomWindow} /> : null}<div className="mt-3 h-44 rounded border border-white/10 bg-black" aria-label={t("Пустая временная шкала параметров")} /></>
     );
   if (view === "layer") return (
+    <>{phantomTimeline ? <PhantomParameterTimeline view={phantomTimeline} selectedWindowId={selectedPhantomWindowId} onSelectWindow={onSelectPhantomWindow} /> : null}
     <div className="mt-3 space-y-2 rounded border border-white/10 bg-black p-2">
       {lanes.map((lane) => (
         <section key={lane.id} className="rounded border border-white/10 bg-zinc-950/70 p-2">
@@ -2480,9 +2523,10 @@ function ParameterTimelineGraph({
           <div className="flex max-h-8 flex-wrap gap-x-2 overflow-auto text-[8px] text-zinc-500">{lane.series.map((item) => <span key={item.key}><b className="text-zinc-300">{sourceMarks[item.source] ?? "T"}</b> · {item.label}</span>)}</div>
         </section>
       ))}
-    </div>
+    </div></>
   );
   return (
+    <>{phantomTimeline ? <PhantomParameterTimeline view={phantomTimeline} selectedWindowId={selectedPhantomWindowId} onSelectWindow={onSelectPhantomWindow} /> : null}
     <div className="mt-3 rounded border border-white/10 bg-black p-2">
       <svg
         viewBox="0 0 1000 220"
@@ -2546,8 +2590,41 @@ function ParameterTimelineGraph({
           </span>
         ))}
       </div>
-    </div>
+    </div></>
   );
+}
+
+function PhantomParameterTimeline({ view, selectedWindowId, onSelectWindow }: { view: PhantomTimelineStageView; selectedWindowId?: string; onSelectWindow: (id: string) => void }) {
+  const series = useMemo(() => {
+    const sources = [{ key: "qwen" as const, label: "Qwen text", color: "#22d3ee" }, { key: "gemmaText" as const, label: "EmbeddingGemma text", color: "#c084fc" }];
+    return sources.flatMap((source) => {
+      const names = new Set(view.windows.flatMap((window) => window[source.key].flatMap((raw) => {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+        const row = raw as Record<string, unknown>;
+        return typeof row.technical_name === "string" && typeof (row.current_value ?? row.selected_value ?? row.suggested_value) === "number" ? [row.technical_name] : [];
+      })));
+      return [...names].map((name) => {
+        const values = view.windows.flatMap((window) => {
+          const row = window[source.key].find((item) => item && typeof item === "object" && !Array.isArray(item) && (item as Record<string, unknown>).technical_name === name) as Record<string, unknown> | undefined;
+          const value = row?.current_value ?? row?.selected_value ?? row?.suggested_value;
+          if (typeof value !== "number" || !Number.isFinite(value)) return [];
+          return [{ time: (window.startSeconds + window.endSeconds) / 2, value, min: typeof row?.min_value === "number" ? row.min_value : value - 1, max: typeof row?.max_value === "number" ? row.max_value : value + 1 }];
+        });
+        const movement = values.reduce((total, point, index) => index ? total + Math.abs(point.value - values[index - 1]!.value) / Math.max(1e-9, point.max - point.min) : total, 0);
+        return { key: `${source.key}:${name}`, label: name, source: source.label, color: source.color, values, movement };
+      }).filter((item) => item.values.length > 0).sort((a, b) => b.movement - a.movement).slice(0, 12);
+    });
+  }, [view]);
+  return <section className="mt-3 rounded border border-violet-400/30 bg-black p-2" aria-label="Phantom parameter timeline" data-am-stage-phantom-parameter-timeline>
+    <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[10px]"><strong className="font-mono uppercase tracking-wider text-violet-200">Phantom parameter timeline · {view.durationSeconds.toFixed(2)} s</strong><span className="flex gap-2 text-[9px]"><span className="text-cyan-300">● Qwen text</span><span className="text-violet-300">● EmbeddingGemma text</span></span></div>
+    <svg viewBox="0 0 1000 190" className="h-44 w-full" role="img" aria-label="Параметры фантомного запуска по временным окнам">
+      {[0, 0.25, 0.5, 0.75, 1].map((ratio) => <line key={ratio} x1={ratio * 1000} x2={ratio * 1000} y1="0" y2="160" stroke="#27272a" strokeWidth="1" />)}
+      {view.windows.map((window) => { const x = window.startNormalized * 1000; const width = Math.max(3, (window.endNormalized - window.startNormalized) * 1000); return <g key={window.id} onClick={() => onSelectWindow(window.id)} className="cursor-pointer"><rect x={x} y="0" width={width} height="160" fill={window.id === selectedWindowId ? "#8b5cf6" : "#ffffff"} opacity={window.id === selectedWindowId ? 0.12 : 0.025} /><title>{window.id} · {window.startSeconds.toFixed(2)}–{window.endSeconds.toFixed(2)}s · Qwen {window.qwen.length} · EmbeddingGemma {window.gemmaText.length}</title></g>; })}
+      {series.map((item) => { const points = item.values.map((point) => { const normalized = Math.max(0, Math.min(1, (point.value - point.min) / Math.max(1e-9, point.max - point.min))); return `${(point.time / view.durationSeconds) * 1000},${150 - normalized * 138}`; }).join(" "); return <g key={item.key}><title>{item.source} · {item.label}</title><polyline points={points} fill="none" stroke={item.color} strokeWidth="1.5" opacity="0.7" />{item.values.map((point, index) => { const normalized = Math.max(0, Math.min(1, (point.value - point.min) / Math.max(1e-9, point.max - point.min))); return <circle key={`${item.key}-${index}`} cx={(point.time / view.durationSeconds) * 1000} cy={150 - normalized * 138} r="2.5" fill={item.color} />; })}</g>; })}
+      {view.windows.map((window) => <text key={`label-${window.id}`} x={((window.startSeconds + window.endSeconds) / 2 / view.durationSeconds) * 1000} y="178" fill="#a1a1aa" textAnchor="middle" fontSize="10">{window.index}</text>)}
+    </svg>
+    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[9px] text-muted-foreground"><span>{view.windows.length} окон · Qwen {view.windows.reduce((sum, item) => sum + item.qwen.length, 0)} строк · EmbeddingGemma {view.windows.reduce((sum, item) => sum + item.gemmaText.length, 0)} строк</span>{series.slice(0, 6).map((item) => <span key={item.key} style={{ color: item.color }}>● {item.label}</span>)}</div>
+  </section>;
 }
 
 function PlaybackTimeText() {

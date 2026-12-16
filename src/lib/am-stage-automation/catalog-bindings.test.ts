@@ -46,7 +46,7 @@ describe("Automation route data bindings", () => {
             expect(source.actionId).toBe("text.qwen.resolved");
           }
           if (binding.name === "stage1") expect(["text.qwen.resolved", "text.gemma.awtd", "text.gemma.resolved"]).toContain(source.actionId);
-          if (binding.name === "sources" && stage.actionId === "result.export_files") expect(source.outputDefinitions.some((output) => output.kind === "parameter-bank" || output.kind === "brief" || output.kind === "flowmusic-timeline")).toBe(true);
+          if (binding.name === "sources" && stage.actionId === "result.export_files") expect(source.outputDefinitions.some((output) => output.kind === "parameter-bank" || output.kind === "brief" || output.kind === "flowmusic-timeline" || output.kind === "flowmusic-timeline-phantom")).toBe(true);
           else if (binding.name.startsWith("source") && stage.actionId === "brief.combine_segment_texts") expect(["text_features.reverse_query", "text_features.describe_llm", "text_features.build", "audio.describe_gaps.lfm3"]).toContain(source.actionId);
           else if (binding.name === "sources" && stage.actionId === "data.merge" && scenario.id === "am2-two-briefs-merge-qwen-h") expect(["brief.from_template", "brief.from_crystal"]).toContain(source.actionId);
           else if (binding.name === "source" && stage.actionId === "result.bundle") expect(BANK_ACTIONS.has(source.actionId)).toBe(true);
@@ -55,6 +55,21 @@ describe("Automation route data bindings", () => {
         }
       }
     }
+  });
+
+  it("connects Phantom Timeline V3 to a dedicated Automation JSON export without audio inputs", () => {
+    const scenario = AUTOMATION_SCENARIOS.find((item) => item.id === "phantom-audio-text-timeline-v3")!;
+    const exporter = scenario.stages.find((stage) => stage.actionId === "result.export_files")!;
+    const producer = scenario.stages.find((stage) => stage.actionId === "flowmusic.phantom.export")!;
+    expect(scenario.stages.map((stage) => stage.actionId)).toEqual(["phantom.brief.prepare", "phantom.reconstruct", "flowmusic.phantom.export", "flowmusic.phantom.limit", "result.export_files"]);
+    const preparedBriefs = scenario.stages[0]!;
+    const reconstruct = scenario.stages[1]!;
+    const limiter = scenario.stages[3]!;
+    expect(reconstruct.inputBindings).toContainEqual({ name: "windowBriefs", from: `stage:${preparedBriefs.stageId}`, port: "result" });
+    expect(exporter.inputBindings).toContainEqual({ name: "sources", from: `stage:${limiter.stageId}`, port: "result" });
+    expect(limiter.settings.effective.maxCodePoints).toBe(32000);
+    expect(scenario.acceptedInputs).toEqual(["brief_only"]);
+    expect(scenario.resultDestinations).toContain("tri-modal-stage");
   });
 
   it("exposes no/client/server/both Stage-2 routes for Brief and Audio + Brief, plus audio-only bank choices", () => {

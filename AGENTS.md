@@ -1,7 +1,15 @@
 ## Code Navigation & Token Economy
-- ALWAYS query `codegraph` tools first to locate symbols, callers, and impact radius before using `grep` or reading whole files in `src/` or `python_engine/`.
+- For symbol, caller, dependency, and execution-flow navigation, use CodeGraph MCP first when its tools are available. If MCP is unavailable, use the installed CodeGraph CLI (`codegraph query`, `callers`, `callees`, `context`, or `impact`) before text search or reading whole files in `src/` or `python_engine/`.
+- Keep tool availability separate from index freshness: check `codegraph status` and run `codegraph sync` when pending changes are reported. A fresh index does not mean MCP is connected, and an available MCP does not mean its index is current. Do not configure user-wide Codex MCP settings from this repository; use a project-scoped configuration only when the host supports it.
+- If CodeGraph MCP and CLI are both unavailable, inspect the current Git diff and relevant files as a documented fallback. Text search can locate literal references but does not replace required graph `impact` analysis. If a required impact analysis cannot be completed, stop before a risky edit and report the blocker.
+- Use GitNexus for the repository-mandated impact checks before edits and graph change analysis before commits. Prefer its MCP tools when connected; otherwise use `node .gitnexus/run.cjs impact ... --direction upstream --repo .` and `node .gitnexus/run.cjs detect-changes ... --repo .`. Use `node .gitnexus/run.cjs status` to check working-tree freshness and `node .gitnexus/run.cjs analyze --index-only` to refresh the index. Treat an index as current only after checking both its indexed commit and working-tree content status. If the CLI cannot run, use GitNexus MCP if available; otherwise report the blocker rather than treating CodeGraph or text search as a substitute for the required GitNexus check.
 - Never scan or read files inside `.vendor/`, `audio_parts/`, `db/`.
 - Keep AM-Stage banks (`text.qwen.resolved`, `text.gemma.awtd`, `audio.clap.resolved`, `spec.siglip.resolved`) strictly separated; never merge results across different encoders.
+
+## Build and Server Lifecycle
+- Avoid production rebuilds unless they are necessary to verify or deliver a requested code change; a rebuild is slow and should not be used as a routine check.
+- When a rebuild is necessary, stop the project services first with `python stop.py`, then run `python rebuild.py` and wait for it to finish successfully. A typical build takes about 13–14 minutes; do not treat that wait as a hang or start another build while it is running.
+- Start the project with `python start.py` only after `python rebuild.py` reports success. Do not start or restart services during an active rebuild.
 
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence

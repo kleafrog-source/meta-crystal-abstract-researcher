@@ -26,6 +26,8 @@ export async function POST(request: Request) {
       stage_id?: string;
       attempt_id?: string;
       window_id?: string;
+      candidate_names?: string[];
+      excluded_names?: string[];
     };
     const textIndex: TextIndexId = body.text_index === "embeddinggemma2" ? "embeddinggemma2" : "qwen3";
     const settings = await loadLLMSettings();
@@ -48,6 +50,8 @@ export async function POST(request: Request) {
           ? body.instruction_context
           : [],
         sources: body.sources ?? {},
+        candidateNames: Array.isArray(body.candidate_names) ? body.candidate_names.filter((name): name is string => typeof name === "string") : undefined,
+        excludedNames: Array.isArray(body.excluded_names) ? body.excluded_names.filter((name): name is string => typeof name === "string") : undefined,
         scopes: body.scopes,
         selectedDomainLayers: body.domain_layers,
         domainLayerWeights: body.domain_layer_weights,

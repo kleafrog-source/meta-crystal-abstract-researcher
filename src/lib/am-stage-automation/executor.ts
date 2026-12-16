@@ -12,6 +12,7 @@ import { beginNodeRetryCycle, acceptSavedReverseQueryResponse, isFailedReverseQu
 import { REVERSE_QUERY_PROMPT_VERSION } from "@/lib/cross-modal/reverse-query";
 import { applyFlowJoinPolicies, type FlowBindingState, type FlowJoinPolicy } from "./control-flow";
 import { extractParameterValueRows, parameterValueArtifactValidity, parameterValueWarning, stripUnavailableParameterDefaults, summarizeParameterValues } from "./parameter-value-diagnostics";
+import { acquireRunVramLease, evaluateStartAdmission, heartbeatRunVramLease, releaseRunVramLease, vramMode } from "@/lib/vram";
 
 const runtime = globalThis as typeof globalThis & { __amStageAutomationInstanceId?: string };
 const INSTANCE = runtime.__amStageAutomationInstanceId ?? (runtime.__amStageAutomationInstanceId = `${process.pid}:${randomUUID()}`);
@@ -19,6 +20,13 @@ const active = new Map<string, AbortController>();
 const initState = globalThis as typeof globalThis & { __amStageAutomationInit?: Promise<void> };
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const json = (value: string | null | undefined) => { try { return value ? JSON.parse(value) as unknown : null; } catch { return null; } };
+const GPU_ADMISSION_ACTIONS = new Set([
+  "audio.clap.resolved", "spec.siglip.resolved", "audio.gemma.awtd", "audio.gemma.resolved", "phantom.reconstruct",
+  "text.qwen.resolved", "text.gemma.awtd", "text.gemma.resolved", "stage2.server",
+  "audio.describe.lfm3", "audio.describe_segments.lfm3", "audio.describe_gaps.lfm3", "audio.transcribe.lfm3",
+  "text_features.describe_llm", "text_features.reverse_query", "brief.combine_segment_texts",
+  "llm.advisor", "audio.analyze_helm", "audio.detect_indic_language",
+]);
 const TOP_K_REQUEST_ACTIONS = new Set(["audio.clap.resolved", "spec.siglip.resolved", "audio.gemma.awtd", "audio.gemma.resolved", "text.qwen.resolved", "text.gemma.awtd"]);
 function getAttemptTopKTelemetry(stage: AutomationStageDefinition, plan: AutomationPlanDocument) {
   const requestedTopK = Number(stage.settings.requested.topK ?? plan.searchContext.topKRequested ?? NaN);
@@ -80,6 +88,49 @@ async function appendEvent(runId: string, type: string, payload: unknown, stageI
   });
 }
 
+/**
+ * Admission is evaluated before the run is created, so a rejection never leaves
+ * a half-started run. In enforce mode a `wait` decision is retried a bounded
+ * number of times; observe mode admits and records a warning.
+ */
+async function admitVramForRun() {
+  const attempts = vramMode() === "enforce" ? 3 : 1;
+  let evaluation = await evaluateStartAdmission();
+  for (let attempt = 1; attempt < attempts && evaluation.decision.kind === "wait"; attempt += 1) {
+    const delay = evaluation.decision.kind === "wait" ? evaluation.decision.retryAfterMs : 0;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    evaluation = await evaluateStartAdmission();
+  }
+  return evaluation;
+}
+
+async function admitVramAfterLease(runId: string, source: "start" | "continue") {
+  const evaluation = await admitVramForRun();
+  await appendEvent(runId, "run.vram_admission", {
+    source,
+    mode: vramMode(),
+    decision: evaluation.decision.kind,
+    telemetrySource: evaluation.telemetry.source,
+    confidence: evaluation.telemetry.confidence,
+    freshness: evaluation.telemetry.freshness,
+    usedBytes: evaluation.telemetry.usedBytes,
+    freeBytes: evaluation.telemetry.freeBytes,
+    reason: evaluation.decision.reason,
+  });
+  if (evaluation.decision.kind !== "admit") {
+    throw new Error(`VRAM admission blocked this run after lease acquisition: ${evaluation.decision.reason}`);
+  }
+}
+
+async function failRunBeforeExecution(runId: string, message: string, source: string) {
+  await releaseRunVramLease();
+  await db.$transaction([
+    db.automationRun.update({ where: { id: runId }, data: { status: "failed", finishedAt: new Date(), currentStageId: null, lastErrorSummary: message } }),
+    db.automationExecutorLock.updateMany({ where: { id: "application", activeRunId: runId }, data: { activeRunId: null, ownerInstanceId: null } }),
+  ]);
+  await appendEvent(runId, "run.failed", { message, source });
+}
+
 export async function createPreview(input: { scenarioId: string; inputs: AutomationExternalInputs; overrides?: Record<string, unknown>; draftDefinition?: AutomationScenarioDefinition }) {
   await initializeAutomation();
   const stored = await getAutomationScenario(input.scenarioId);
@@ -93,6 +144,8 @@ export async function startAutomation(input: { commandId: string; scenarioId: st
   const resolvedInput = stored ? { ...input, draftDefinition: stored.definition } : input;
   const preview = await buildAutomationPreview(resolvedInput);
   if (preview.blockers.length) throw new Error(`Automation is blocked: ${preview.blockers.map((item) => item.message).join("; ")}`);
+  const vramAdmission = await admitVramForRun();
+  if (vramAdmission.decision.kind !== "admit") throw new Error(`VRAM admission blocked this run: ${vramAdmission.decision.reason}`);
   const payloadHash = hash({ scenarioId: input.scenarioId, inputs: input.inputs, overrides: input.overrides, draftDefinition: input.draftDefinition });
   const prior = await db.automationCommand.findUnique({ where: { commandId: input.commandId } });
   if (prior) {
@@ -116,8 +169,25 @@ export async function startAutomation(input: { commandId: string; scenarioId: st
     await tx.automationPlan.create({ data: { id: planId, scenarioVersionId: version?.id ?? null, schemaVersion: plan.schemaVersion, documentJson: JSON.stringify(plan), fingerprint: plan.fingerprint } });
     await tx.automationRun.create({ data: { id: runId, planId, scenarioId: input.scenarioId, ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}), title: input.title?.trim().slice(0, 160) || scenario?.title || input.scenarioId, status: "running", startedAt: now, ownerInstanceId: INSTANCE, stages: { create: plan.stages.map((stage, orderIndex) => ({ id: randomUUID(), stageId: stage.stageId, actionId: stage.actionId, orderIndex, documentJson: JSON.stringify(stage), status: "pending" })) } } });
     await tx.automationCommand.upsert({ where: { commandId: input.commandId }, create: { id: randomUUID(), commandId: input.commandId, kind: "start", payloadHash, runId }, update: { runId } });
-    await tx.automationRunEvent.create({ data: { id: randomUUID(), runId, sequence: 1, type: "run.started", payloadJson: JSON.stringify({ scenarioId: input.scenarioId, planFingerprint: plan.fingerprint }) } });
+    await tx.automationRunEvent.create({ data: { id: randomUUID(), runId, sequence: 1, type: "run.started", payloadJson: JSON.stringify({ scenarioId: input.scenarioId, planFingerprint: plan.fingerprint, vram: { mode: vramMode(), source: vramAdmission.telemetry.source, confidence: vramAdmission.telemetry.confidence, usedBytes: vramAdmission.telemetry.usedBytes, freeBytes: vramAdmission.telemetry.freeBytes, decision: vramAdmission.decision.kind, reason: vramAdmission.decision.reason } }) } });
   }, { maxWait: 15_000, timeout: 30_000 });
+  const vramLease = await acquireRunVramLease(runId, input.commandId);
+  if (!vramLease.acquired) {
+    const message = `VRAM lease unavailable: ${vramLease.reason}`;
+    await db.$transaction([
+      db.automationRun.update({ where: { id: runId }, data: { status: "failed", finishedAt: new Date(), currentStageId: null, lastErrorSummary: message } }),
+      db.automationExecutorLock.updateMany({ where: { id: "application", activeRunId: runId }, data: { activeRunId: null, ownerInstanceId: null } }),
+    ]);
+    await appendEvent(runId, "run.failed", { message, source: "vram_lease" });
+    throw new Error(message);
+  }
+  try {
+    await admitVramAfterLease(runId, "start");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await failRunBeforeExecution(runId, message, "vram_admission_after_lease");
+    throw error;
+  }
   if (input.inputs.assetId) await addAssetReference(input.inputs.assetId, "run", runId);
   const controller = new AbortController(); active.set(runId, controller);
   void executeRun(runId, plan, input.inputs, controller).catch((error) => console.error("[automation] executor escaped its error boundary", error));
@@ -216,9 +286,28 @@ async function resolveBindings(runId: string, stage: AutomationStageDefinition, 
 }
 
 async function executeRun(runId: string, plan: AutomationPlanDocument, inputs: AutomationExternalInputs, controller: AbortController) {
+  let leaseLost = false;
+  const vramHeartbeat = setInterval(() => {
+    void heartbeatRunVramLease().then((owned) => {
+      if (!owned) {
+        leaseLost = true;
+        controller.abort(new Error("VRAM lease lost; no further model stages will start."));
+      }
+    }).catch((error) => {
+      leaseLost = true;
+      controller.abort(new Error(`VRAM lease heartbeat failed: ${error instanceof Error ? error.message : String(error)}`));
+    });
+  }, 30_000);
   try {
     for (const definition of topologicalStageOrder(plan.stages)) {
-      if (controller.signal.aborted) break;
+      if (controller.signal.aborted) {
+        if (leaseLost) throw new Error("VRAM lease lost; no further model stages will start.");
+        break;
+      }
+      if (!await heartbeatRunVramLease()) {
+        leaseLost = true;
+        throw new Error("VRAM lease lost; no further model stages will start.");
+      }
       const runState = await db.automationRun.findUnique({ where: { id: runId }, select: { stopRequestedAt: true } });
       if (runState?.stopRequestedAt) break;
       const execution = await db.automationStageExecution.findUnique({ where: { runId_stageId: { runId, stageId: definition.stageId } } });
@@ -226,6 +315,21 @@ async function executeRun(runId: string, plan: AutomationPlanDocument, inputs: A
       const attemptNumber = await db.automationAttempt.count({ where: { stageExecutionId: execution.id } }) + 1;
       const attemptId = randomUUID();
       const executionStartedAt = Date.now();
+      if (GPU_ADMISSION_ACTIONS.has(definition.actionId)) {
+        const stageAdmission = await admitVramForRun();
+        await appendEvent(runId, "stage.vram_admission", {
+          actionId: definition.actionId,
+          mode: vramMode(),
+          decision: stageAdmission.decision.kind,
+          telemetrySource: stageAdmission.telemetry.source,
+          confidence: stageAdmission.telemetry.confidence,
+          freshness: stageAdmission.telemetry.freshness,
+          usedBytes: stageAdmission.telemetry.usedBytes,
+          freeBytes: stageAdmission.telemetry.freeBytes,
+          reason: stageAdmission.decision.reason,
+        }, definition.stageId);
+        if (stageAdmission.decision.kind !== "admit") throw new Error(`VRAM admission blocked stage ${definition.stageId}: ${stageAdmission.decision.reason}`);
+      }
       const resolvedInputs = await resolveBindings(runId, definition, plan);
       if (definition.actionId === "flow.join") {
         const states = Array.isArray(resolvedInputs.__joinStates) ? resolvedInputs.__joinStates as FlowBindingState[] : [];
@@ -324,8 +428,8 @@ async function executeRun(runId: string, plan: AutomationPlanDocument, inputs: A
         await appendEvent(runId, "stage.succeeded", { artifactIds: refs, completionSource: result.completionSource ?? "computed" }, definition.stageId, attemptId);
       } catch (error) {
         const stopState = await db.automationRun.findUnique({ where: { id: runId }, select: { stopRequestedAt: true } });
-        const stopped = controller.signal.aborted || Boolean(stopState?.stopRequestedAt) || (error instanceof Error && error.name === "AbortError");
-        const continueAfterFailure = !stopped && definition.failurePolicy === "continue";
+        const stopped = !leaseLost && (controller.signal.aborted || Boolean(stopState?.stopRequestedAt) || (error instanceof Error && error.name === "AbortError"));
+        const continueAfterFailure = !leaseLost && !stopped && definition.failurePolicy === "continue";
         const message = error instanceof Error ? error.message : String(error);
         await db.$transaction([
           db.automationAttempt.update({ where: { id: attemptId }, data: { status: stopped ? "cancelled" : "failed", finishedAt: new Date(), errorJson: JSON.stringify({ message }), cancelReason: stopped ? "user_stop" : null, metricsJson: JSON.stringify({ ...getAttemptTopKTelemetry(definition, plan), metricClass: definition.settings.effective.metricClass ?? null, wallDurationMs: Date.now() - executionStartedAt, workUnits: ["audio.clap.resolved", "spec.siglip.resolved", "audio.extract_acoustics", "audio.analyze"].includes(definition.actionId) ? Math.max(1, Number(plan.previewEstimates.segmentCount ?? 1)) : definition.actionId === "audio.gemma.awtd" || definition.actionId === "audio.gemma.resolved" ? Math.max(1, Math.ceil((inputs.audioRange?.durationSeconds ?? 1) / 20)) : definition.actionId.startsWith("text.") && plan.searchContext.searchMode === "transition" ? 2 : 1, inputDurationSeconds: inputs.audioRange?.durationSeconds ?? null, segmentCount: inputs.audioRange ? plan.previewEstimates.segmentCount ?? null : null }) } }),
@@ -339,13 +443,13 @@ async function executeRun(runId: string, plan: AutomationPlanDocument, inputs: A
       }
     }
     const run = await db.automationRun.findUnique({ where: { id: runId } });
-    const stopped = controller.signal.aborted || Boolean(run?.stopRequestedAt);
+    const stopped = !leaseLost && (controller.signal.aborted || Boolean(run?.stopRequestedAt));
     if (run?.status !== "failed") await db.automationRun.update({ where: { id: runId }, data: { status: stopped ? "stopped" : "finished", finishedAt: new Date(), currentStageId: null } });
     await appendEvent(runId, stopped ? "run.stopped" : "run.finished", {});
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const run = await db.automationRun.findUnique({ where: { id: runId }, select: { stopRequestedAt: true } }).catch(() => null);
-    const stopped = controller.signal.aborted || Boolean(run?.stopRequestedAt) || (error instanceof Error && error.name === "AbortError");
+    const stopped = !leaseLost && (controller.signal.aborted || Boolean(run?.stopRequestedAt) || (error instanceof Error && error.name === "AbortError"));
     const executions = await db.automationStageExecution.findMany({ where: { runId, status: "running" }, select: { id: true, stageId: true, latestAttemptId: true } }).catch(() => []);
     try {
       const executionIds = executions.map((execution) => execution.id);
@@ -360,7 +464,9 @@ async function executeRun(runId: string, plan: AutomationPlanDocument, inputs: A
       console.error("[automation] failed to persist executor error state", recoveryError);
     }
   } finally {
+    clearInterval(vramHeartbeat);
     active.delete(runId);
+    await releaseRunVramLease();
     await db.automationExecutorLock.updateMany({ where: { id: "application", activeRunId: runId }, data: { activeRunId: null, ownerInstanceId: null } });
   }
 }
@@ -544,6 +650,19 @@ export async function continueAutomation(runId: string, commandId: string, nodeA
     }
     await tx.automationCommand.create({ data: { id: randomUUID(), commandId, kind: "continue", payloadHash, runId } });
   }, { maxWait: 15_000, timeout: 30_000 });
+  const vramLease = await acquireRunVramLease(runId, commandId);
+  if (!vramLease.acquired) {
+    const message = `VRAM lease unavailable while continuing Run: ${vramLease.reason}`;
+    await failRunBeforeExecution(runId, message, "vram_lease_continue");
+    throw new Error(message);
+  }
+  try {
+    await admitVramAfterLease(runId, "continue");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await failRunBeforeExecution(runId, message, "vram_admission_continue");
+    throw error;
+  }
   const controller = new AbortController(); active.set(runId, controller);
   void executeRun(runId, plan, plan.externalInputs, controller).catch((error) => console.error("[automation] executor escaped its error boundary", error));
   if (preparedNodeAction) {
