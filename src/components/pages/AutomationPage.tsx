@@ -903,9 +903,9 @@ export function AutomationPage({ embedded = false, stageInputs, scenarioSelectio
 
   return <div className={`${embedded ? "min-h-0 p-2" : "min-h-screen p-3 sm:p-5"} space-y-4`} data-automation-page data-automation-embedded={embedded || undefined}>
     <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3"><div><h1 className="text-lg font-semibold">{t("Automation")}</h1><p className="text-xs text-muted-foreground">{t("Reuse AM-Stage searches, model providers and saved audio assets in durable, inspectable runs.")}</p></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => void importLegacy()} disabled={busy}>{t("Import saved chains")}</Button><Button size="sm" variant="outline" onClick={() => void loadTestPreset()} disabled={busy}>{t("Test preset")}</Button><Button size="sm" variant="outline" onClick={() => void refreshHistory()}>{t("Refresh history")}</Button></div></header>
-    {!embedded && <details className="rounded-md border border-border bg-card/60 p-3" aria-label={t("Scenario JSON tools")}>
-      <summary className="cursor-pointer text-sm font-semibold">{t("Advanced")}: {t("Scenario JSON tools")}</summary>
-      <div className="mt-2 space-y-2">
+    <details open={embedded || undefined} className="rounded-md border border-border bg-card/60 p-3" aria-label={t("Scenario JSON tools")}>
+      <summary className={embedded ? "hidden" : "cursor-pointer text-sm font-semibold"}>{t("Advanced")}: {t("Scenario JSON tools")}</summary>
+      <div className={embedded ? "space-y-2" : "mt-2 space-y-2"}>
       <div><h2 className="text-sm font-semibold">{t("Scenario JSON tools")}</h2><p className="text-[11px] text-muted-foreground">{t("JSON packages contain current scenario definitions and graph layout only. They do not contain Runs, artifacts, audio, Stage sessions or history. Import creates user scenarios, never overwrites an existing ID, and rejects the whole package if any definition or ID conflicts.")}</p></div>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={busy || !currentScenario?.definition} onClick={exportCurrentScenarioDefinition}>{t("Export scenario JSON")}</Button>
@@ -917,8 +917,8 @@ export function AutomationPage({ embedded = false, stageInputs, scenarioSelectio
         <input ref={scenarioPackageFileRef} className="hidden" type="file" accept=".json,application/json" aria-label={t("Choose scenario JSON file")} onChange={(event) => void importScenarioPackageFile(event)} />
       </div>
       </div>
-    </details>}
-    {!embedded && isNodeflowScenario && currentScenario?.definition && <details className="rounded-md border border-border bg-card/60 p-3"><summary className="cursor-pointer text-sm font-semibold">{t("Advanced")}: Конструктор сценариев</summary><div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/40 bg-primary/5 p-3"><div><strong className="text-sm">Конструктор сценариев</strong><p className="text-[11px] text-muted-foreground">Откройте интерактивный граф выбранного сценария; встроенные определения доступны только для просмотра.</p></div><Button size="sm" onClick={openNodeflow}>Открыть визуальный конструктор</Button></div></details>}
+    </details>
+    {isNodeflowScenario && currentScenario?.definition && <details open={embedded || undefined} className="rounded-md border border-border bg-card/60 p-3"><summary className={embedded ? "hidden" : "cursor-pointer text-sm font-semibold"}>{t("Advanced")}: Конструктор сценариев</summary><div className={embedded ? "flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/40 bg-primary/5 p-3" : "mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/40 bg-primary/5 p-3"}><div><strong className="text-sm">Конструктор сценариев</strong><p className="text-[11px] text-muted-foreground">Откройте интерактивный граф выбранного сценария; встроенные определения доступны только для просмотра.</p></div><Button size="sm" onClick={openNodeflow}>Открыть визуальный конструктор</Button></div></details>}
     {constructorOpen && nodeflowScenario && <>
       <div className="flex justify-end"><Button size="sm" variant="ghost" onClick={() => { setConstructorOpen(false); setConstructorEditingCopy(false); if (!embedded) router.replace("/automation", { scroll: false }); }}>{t("Close constructor")}</Button></div>
       <AutomationNodeflowEditor
