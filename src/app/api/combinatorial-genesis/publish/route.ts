@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 
 import { NextResponse } from "next/server";
 import { cleanPublishedParameter } from "@/lib/combinatorial-genesis/parameter-schema";
@@ -9,8 +10,7 @@ import {
   readDonorRestrictions,
   resolveDonorReferences,
 } from "@/lib/combinatorial-genesis/donor-policy";
-import { withCatalogueLock } from "@/lib/am-parameters-catalogue/catalogue";
-import { replaceCatalogueFiles } from "@/lib/combinatorial-genesis/catalogue-persistence";
+import { readQueue, withCatalogueLock, writeQueue, type QueueItem } from "@/lib/am-parameters-catalogue/catalogue";
 import { activeRuntimeCorpusMatchesLive } from "@/lib/combinatorial-genesis/runtime-index";
 import {
   ensureGenesisLibrary,
@@ -27,6 +27,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 const PACKAGE_ID = /^cg-draft-[a-f0-9]{12}$/;
+const PACKAGE_QUEUE_SOURCE = "Combinatorial candidate package";
 
 interface PublishRequest {
   package_id?: unknown;
@@ -117,7 +118,7 @@ export async function POST(request: Request) {
       } catch (error) {
         const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
         if (code === "EEXIST") {
-          return NextResponse.json({ error: "Another library publish is already running." }, { status: 409 });
+          return NextResponse.json({ error: "Another candidate package is being staged in Parameter Catalogue." }, { status: 409 });
         }
         throw error;
       }
@@ -150,7 +151,8 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "This draft does not come from the currently active live-catalogue corpus; recheck it after a current candidate is explicitly activated." }, { status: 409 });
       }
       const activeCorpusCurrent = await activeRuntimeCorpusMatchesLive();
-      const alreadyPublished = manifest.published_package_ids.includes(packageId);
+      const alreadyPublished = (manifest.published_package_ids ?? []).includes(packageId);
+      const queue = await readQueue();
       const accepted = packageRecord.candidates.filter((item) => item.publishable && item.errors.length === 0);
       const exports = accepted.map((item) => ({
         parameter: exportedParameter({ ...item.candidate, package_id: packageId }),
@@ -162,11 +164,16 @@ export async function POST(request: Request) {
           value_inference: item.candidate.value_inference,
         },
       }));
+      const packageQueueItems = queue.items.filter((item) => item.package_id === packageId);
+      const packageQueueNames = new Set(packageQueueItems.map((item) => item.technical_name));
+      const alreadyQueued = exports.length > 0 && exports.every((item) => packageQueueNames.has(String(item.parameter.technical_name)));
+      const partialPackageQueue = packageQueueItems.length > 0 && !alreadyQueued;
+      const alreadyResolved = alreadyPublished || alreadyQueued;
       const liveNames = new Set(library.map((parameter) => String(parameter.technical_name)));
       const donorPolicy = createDonorPolicy(library, [], {
         ...restrictions,
       });
-      const nameConflicts = alreadyPublished ? [] : exports.flatMap((item) => {
+      const nameConflicts = alreadyResolved ? [] : exports.flatMap((item) => {
         const technicalName = String(item.parameter.technical_name);
         return classifyPublishName(technicalName, {
           liveNames,
@@ -174,10 +181,11 @@ export async function POST(request: Request) {
           excludedNames: restrictions.excludedNames,
         }).map((reason) => ({ technical_name: technicalName, reason }));
       });
-      if (!alreadyPublished && !activeCorpusCurrent) {
+      if (partialPackageQueue) nameConflicts.push({ technical_name: "__package__", reason: "package_queue_incomplete" });
+      if (!alreadyResolved && !activeCorpusCurrent) {
         nameConflicts.push({ technical_name: "__catalogue__", reason: "source_catalogue_stale" });
       }
-      if (!alreadyPublished) {
+      if (!alreadyResolved) {
         for (const item of accepted) {
           const inference = item.candidate.value_inference as Record<string, unknown> | undefined;
           const donorNames = Array.isArray(inference?.donor_parameters)
@@ -198,38 +206,24 @@ export async function POST(request: Request) {
             });
           }
         }
+        const pendingNames = new Set(queue.items
+          .filter((item) => (item.status === "pending" || item.status === "applying" || item.status === "failed") && item.package_id !== packageId)
+          .map((item) => item.technical_name));
+        for (const item of exports) {
+          const technicalName = String(item.parameter.technical_name);
+          if (pendingNames.has(technicalName)) nameConflicts.push({ technical_name: technicalName, reason: "catalogue_change_pending" });
+        }
       }
       const collisions = nameConflicts.filter((item) => item.reason === "live_duplicate").map((item) => item.technical_name);
       const exportNames = exports.map((item) => String(item.parameter.technical_name));
       const duplicateExports = exportNames.filter((name, index) => exportNames.indexOf(name) !== index);
       const schemaErrors = validateExports(exports.map((item) => item.parameter));
-      const additions = alreadyPublished ? [] : exports.map((item) => item.parameter);
-      const simulated = [...library, ...additions];
-      const ready = alreadyPublished || (
+      const additions = alreadyResolved ? [] : exports.map((item) => item.parameter);
+      const projected = [...library, ...(alreadyPublished ? [] : exports.map((item) => item.parameter))];
+      const ready = alreadyResolved || (
         additions.length > 0 && nameConflicts.length === 0 && duplicateExports.length === 0 && schemaErrors.length === 0
       );
-      const report = {
-        schema_version: 2,
-        package_id: packageId,
-        generated_at: new Date().toISOString(),
-        dry_run: body.dry_run,
-        published: !body.dry_run && ready && !alreadyPublished,
-        already_published: alreadyPublished,
-        writes_to_library: !body.dry_run && ready && !alreadyPublished,
-        library_path: GENESIS_LIBRARY_PATH,
-        library_before_count: library.length,
-        proposed_addition_count: additions.length,
-        simulated_after_count: simulated.length,
-        library_before_sha256: sha256(libraryRaw),
-        simulated_after_sha256: sha256(JSON.stringify(simulated)),
-        package_content_sha256: packageRecord.content_sha256,
-        collisions,
-        name_conflicts: nameConflicts,
-        duplicate_exports: Array.from(new Set(duplicateExports)),
-        schema_errors: schemaErrors,
-        ready_for_library_publish: ready,
-      };
-      if (!body.dry_run && ready && !alreadyPublished) {
+      if (!body.dry_run && ready && !alreadyResolved) {
         const [currentLibraryRaw, currentManifestRaw, currentLatestRaw, currentRestrictions] = await Promise.all([
           fs.readFile(GENESIS_LIBRARY_PATH, "utf8"),
           fs.readFile(GENESIS_LIBRARY_MANIFEST_PATH, "utf8"),
@@ -247,34 +241,56 @@ export async function POST(request: Request) {
           return NextResponse.json({ error: "Catalogue or donor policy changed during publish validation. Recheck this draft." }, { status: 409 });
         }
       }
+      let queued = false;
+      if (!body.dry_run && ready && !alreadyResolved) {
+        const now = new Date().toISOString();
+        const staged: QueueItem[] = additions.map((parameter) => ({
+          id: randomUUID(),
+          operation: "add",
+          technical_name: String(parameter.technical_name),
+          payload: parameter,
+          reason: `Candidate package ${packageId}`,
+          source: PACKAGE_QUEUE_SOURCE,
+          package_id: packageId,
+          package_item_count: additions.length,
+          created_at: now,
+          status: "pending",
+        }));
+        queue.items.push(...staged);
+        await writeQueue(queue);
+        queued = true;
+      }
+      const report = {
+        schema_version: 3,
+        package_id: packageId,
+        generated_at: new Date().toISOString(),
+        dry_run: body.dry_run,
+        published: alreadyPublished,
+        queued,
+        already_queued: alreadyQueued,
+        already_published: alreadyPublished,
+        writes_to_library: false,
+        library_path: GENESIS_LIBRARY_PATH,
+        library_before_count: library.length,
+        proposed_addition_count: alreadyPublished ? 0 : exports.length,
+        simulated_after_count: projected.length,
+        library_before_sha256: sha256(libraryRaw),
+        simulated_after_sha256: sha256(JSON.stringify(projected)),
+        package_content_sha256: packageRecord.content_sha256,
+        collisions,
+        name_conflicts: nameConflicts,
+        duplicate_exports: Array.from(new Set(duplicateExports)),
+        schema_errors: schemaErrors,
+        ready_for_catalogue_queue: ready,
+      };
       const exportDir = path.join(GENESIS_DATA_ROOT, "exports", packageId);
       if (body.dry_run || ready) {
         await fs.mkdir(exportDir, { recursive: true });
         await Promise.all([
-          fs.writeFile(path.join(exportDir, "parameters.json"), `${JSON.stringify(additions, null, 2)}\n`, "utf8"),
+          fs.writeFile(path.join(exportDir, "parameters.json"), `${JSON.stringify(exports.map((item) => item.parameter), null, 2)}\n`, "utf8"),
           fs.writeFile(path.join(exportDir, "provenance.json"), `${JSON.stringify(exports.map((item) => item.provenance), null, 2)}\n`, "utf8"),
           fs.writeFile(path.join(exportDir, "publish_report.json"), `${JSON.stringify(report, null, 2)}\n`, "utf8"),
         ]);
-      }
-
-      if (!body.dry_run && ready && !alreadyPublished) {
-        const historyDir = path.join(GENESIS_LIBRARY_DIR, "history");
-        await fs.mkdir(historyDir, { recursive: true });
-        const historyPrefix = `${Date.now()}-${packageId}`;
-        await Promise.all([
-          fs.copyFile(GENESIS_LIBRARY_PATH, path.join(historyDir, `${historyPrefix}-parameters.json`)),
-          fs.copyFile(GENESIS_LIBRARY_MANIFEST_PATH, path.join(historyDir, `${historyPrefix}-manifest.json`)),
-        ]);
-        const updatedManifest: GenesisLibraryManifest = {
-          ...manifest,
-          updated_at: new Date().toISOString(),
-          parameter_count: simulated.length,
-          published_package_ids: [...manifest.published_package_ids, packageId],
-        };
-        await replaceCatalogueFiles({
-          "library/parameters.json": `${JSON.stringify(simulated, null, 2)}\n`,
-          "library/manifest.json": `${JSON.stringify(updatedManifest, null, 2)}\n`,
-        });
       }
 
       return NextResponse.json({ ...report, export_dir: body.dry_run || ready ? exportDir : null });

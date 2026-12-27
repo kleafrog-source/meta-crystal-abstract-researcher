@@ -177,7 +177,7 @@ export async function POST(request: Request) {
       package_id: packageId,
       created_at: new Date().toISOString(),
       content_sha256: contentSha256,
-      publish_status: "autonomous_library_publishable",
+      publish_status: "parameter_catalogue_queue_eligible",
       source: {
         dataset_version: latest.version_id,
         catalogue_revision: activeManifest.source_revision,

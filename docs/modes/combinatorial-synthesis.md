@@ -4,6 +4,6 @@ Propose and review new parameter combinations at [`/combinatorial-synthesis`](ht
 
 - Provide source parameter names and a semantic goal for retrieval-backed proposals.
 - Review generated candidates, inferred control metadata and optional text normalization.
-- Select candidates for publication after the page’s review and schema checks.
+- After review and schema checks, stage approved candidates in the Parameter Catalogue queue. Apply them to the live library from the catalogue Header.
 
 [← Main README](../../README.md) · [RU](combinatorial-synthesis.ru.md)

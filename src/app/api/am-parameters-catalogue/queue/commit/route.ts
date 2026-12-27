@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json() as { ids?: string[]; confirmed?: boolean; rebuild?: boolean };
     if (!body.confirmed) return NextResponse.json({ error: "Требуется подтверждение commit." }, { status: 400 });
     if (getManagedJob().running) return NextResponse.json({ error: "Дождитесь завершения текущей пересборки индексов." }, { status: 409 });
-    if (getPipelineJob().running) return NextResponse.json({ error: "Дождитесь завершения inbox pipeline Combinatorial Genesis." }, { status: 409 });
+    if (getPipelineJob().running) return NextResponse.json({ error: "Дождитесь завершения ранее запущенного legacy Combinatorial Genesis pipeline." }, { status: 409 });
     ids = body.ids ?? (await readQueue()).items.filter((item) => item.status === "pending" || item.status === "applying" || item.status === "failed").map((item) => item.id);
     await fs.mkdir(HISTORY_DIR, { recursive: true });
     const queueBackup = `catalogue-queue-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;

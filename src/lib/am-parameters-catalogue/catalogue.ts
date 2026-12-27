@@ -9,7 +9,7 @@ import { loadTaxonomyMap } from "./taxonomy";
 import { GENESIS_DATA_ROOT, GENESIS_LIBRARY_DIR, GENESIS_LIBRARY_PATH, readGenesisLibrary, sha256 } from "@/lib/combinatorial-genesis/library";
 
 export type QueueOperation = "add" | "update" | "delete";
-export interface QueueItem { id: string; operation: QueueOperation; technical_name: string; payload?: GenesisLibraryParameter; previous?: GenesisLibraryParameter; reason?: string; source: string; created_at: string; status: "pending" | "applying" | "done" | "failed"; error?: string }
+export interface QueueItem { id: string; operation: QueueOperation; technical_name: string; payload?: GenesisLibraryParameter; previous?: GenesisLibraryParameter; reason?: string; source: string; package_id?: string; package_item_count?: number; created_at: string; status: "pending" | "applying" | "done" | "failed"; error?: string }
 export interface QueueFile { items: QueueItem[]; updated_at: string }
 export interface CatalogueState { revision: string; indexes_dirty: boolean; last_commit_at: string | null; last_commit_counts: Record<string, number> | null; last_composite_at: string | null; last_anchors_at: string | null; job: { running: boolean; started_at: string | null; finished_at: string | null; step: string | null; current: number; total: number; error: string | null; logs: string[] } }
 

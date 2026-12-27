@@ -1,139 +1,48 @@
-# Flowmusic collection folders
+# Combinatorial Genesis data
 
-## Обычный сценарий
+## Current workflow
 
-1. Скопировать новые полные экспорты Flowmusic или других LLM `.txt`/`.md` в `flowmusic-inbox/`.
-   Уже обработанные исходные чаты хранить в `flowmusic-inbox-backup-archive/`: pipeline читает их как
-   постоянную историю corpus, сохраняя provenance и frequency, но переиспользует готовые embeddings.
-2. Нажать **«Обработать inbox»** на странице `/combinatorial-genesis`. Кнопка последовательно выполняет
-   сбор, quality gate + semantic triage, freeze, runtime-индекс и persistent composite index V3.
-   **«Остановить»** завершает текущее дерево процесса, а **«Перезапустить»** безопасно заменяет текущий запуск.
+Parameter edits and candidate-package changes use **Parameter Catalogue**. Candidate generators validate a package and stage approved records in `library/catalogue-queue.json`; the commit action in the catalogue Header is the step that writes `library/parameters.json`. It creates a history backup and marks derived indexes dirty. It does not vectorize data.
 
-Эквивалентная команда из корня проекта:
+Prepare current-catalogue inputs, vectorize the Qwen and EmbeddingGemma banks separately, finalize artifacts and connect a selected version through **Service Bay**. The selected candidate is dynamic; resolve it from the pointer files below instead of documenting a fixed candidate ID.
 
-```powershell
-python python_engine/run-combinatorial-pipeline.py
-```
+The legacy inbox pipeline is not part of this workflow. `POST /api/combinatorial-genesis/pipeline` returns HTTP 410, and `startPipelineJob` / `restartPipelineJob` are disabled. Do not copy new parameter work into `flowmusic-inbox/` or follow the old “Process inbox” instructions as the current path.
 
-3. Результаты появятся в `flowmusic-output/`:
+## Data groups
 
-- `flowmusic_batches.json` — batches, raw JSON, ошибки и provenance;
-- `flowmusic_occurrences.json` — появления из валидных batches без потери дублей;
-- `flowmusic_rejected_occurrences.json` — отдельный карантин только невалидных параметров с `validation_errors`;
-- `unified_parameters_lexical.json` — exact-name canonical records с `_collection` metadata;
-- `collection_report.json` — итоговая статистика.
-- `normalization_report.json` — предложения по aliases и lexical near-duplicates без изменения исходных данных.
+| Path | Role and current use |
+|---|---|
+| `library/parameters.json` | Live published parameter library. Parameter Catalogue reads it; the confirmed queue commit writes it. |
+| `library/manifest.json` | Library revision/count metadata and package IDs recorded when a complete package is committed from the queue. |
+| `library/catalogue-queue.json` | Staged add/update/delete operations. Candidate packages are additions with their package ID and source recorded on each queue item. |
+| `library/history/` | Backups created by a confirmed catalogue commit, including the queue snapshot. |
+| `datasets/latest.json` | Qwen pointer: selects a dataset `version_id`, Qwen artifact bundle and runtime atom location. |
+| `datasets/embeddinggemma2-latest.json` | EmbeddingGemma pointer: selects its dataset version and Gemma artifact bundle. |
+| `datasets/<version_id>/` | Immutable dataset snapshot, manifest, parameters and atoms. Determine current use from the relevant pointer and validate its manifest. |
+| `maintenance/<candidate_id>/` | Service Bay candidate inputs, per-encoder artifacts and manifests. A candidate is not active just because it exists; `Connect` changes its pointer. |
+| `indexes/<version_id>/` | Legacy Qwen runtime-atom fallback when the active pointer has no managed candidate artifact path. |
+| `v3/` | Legacy fallback locations for text indexes, anchors, value anchors and relations when a pointer does not require a managed bundle. |
+| `drafts/<package_id>.json` | Saved candidate package and source/corpus identity for generator review and validation. |
+| `exports/<package_id>/` | Generated package parameters, provenance and validation/queue report from dry-run or successful staging. This is not the live library. |
+| `normalization-jobs/` | Input snapshots and incremental LLM normalization results for Combinatorial Synthesis. |
+| `reviews/` | Review decisions retained by the older collection workflow; not a current live-library pointer. |
+| `flowmusic-inbox/`, `flowmusic-inbox-backup-archive/`, `flowmusic-output/` | Legacy inbox inputs, copies and collection outputs. Keep historical material separate; the current UI no longer runs this pipeline. |
+| `audio-clap-index/`, `morpho-siglip/` | Modality-specific CLAP and SigLIP2 indexes; their status/build actions are separate from text-bank pointers. |
 
-## Обработка отдельного файла
+## Candidate package workflow
 
-```powershell
-python python_engine/collect-json-from-folder.py "путь-к-файлу.txt"
-```
+Combinatorial Genesis, Combinatorial Synthesis and Meta-Crystal V3 Lab use the candidate-package API for validation. A dry-run checks the current catalogue/corpus identity, candidate names, donor references and published schema. A successful non-dry-run request stages additions in the Parameter Catalogue queue; it does not modify the live library. The package ID is retained on queue entries so a complete commit can be recorded in the library manifest.
 
-Можно передать несколько файлов и/или папок. Старые результаты в `flowmusic-output/` полностью пересобираются из переданных входов; поле `generated_at` отражает время запуска.
+Review or edit the staged records in Parameter Catalogue, then use its Header commit action to write them. After commit, prepare and vectorize the desired banks in Service Bay. Do not assume a generated package or a vector artifact is active before its respective catalogue commit or pointer connection.
 
-Exact-name dedup не удаляет происхождение: все occurrences и sources сохраняются. Semantic dedup и нормализация units/categories выполняются отдельным следующим этапом.
-Размер batch не ограничен десятью параметрами. В частично невалидном batch валидные параметры участвуют
-в canonical dataset, а только ошибочные параметры попадают в quarantine. Причины доступны в
-`collection_report.json`, `flowmusic_batches.json` и в UI-блоке **«Причины карантина»**.
-Если `technical_name` можно безопасно привести к English snake_case, collector делает это автоматически
-и записывает исходное и итоговое имя в provenance: переводит регистр (`gain_dB` → `gain_db`), заменяет
-дефисы подчёркиваниями и отдельно сохраняет L-system как цельный токен (`l-system` → `lsystem`). Такие
-исправленные параметры не попадают в **«Причины карантина»**. Кириллица, пробелы и другие неоднозначные
-случаи автоматически не транслитерируются.
+## Combinatorial Synthesis artifacts
 
-## Подготовка корпуса и bge-review
+The synthesis page can save a content-addressed package in `drafts/`. The same package ID is reused for identical content. Its validation export contains `parameters.json`, `provenance.json` and `publish_report.json` under `exports/<package_id>/`; successful staging still leaves the live library unchanged until catalogue commit.
 
-После сборщика запустить:
+Optional description normalization uses the chat model configured in Settings. It snapshots candidate and donor metadata in `normalization-jobs/`, then appends responses as each result finishes. Generation of technical names and embedding ranking are separate from this LLM post-process. The UI can stop the normalization task, and responses are checked for JSON, schema and placeholder validity before they can be staged.
 
-```powershell
-python python_engine/prepare-combinatorial-corpus.py
-```
+Runtime preview obtains control type, unit, range, default and step from compatible parent donors. If sources disagree, the candidate remains in review; the preview does not invent a range.
 
-Новые результаты:
+## Library initialization
 
-- `eligible_parameters.json` — quality-gated рабочий срез без изменения canonical/raw;
-- `quality_report.json` — объяснимые причины карантина и ручной проверки;
-- `atom_corpus.json` — английские атомы, частоты и параметры-источники;
-- `semantic_review_queue.json` — ближайшие qwen3-embedding:0.6b пары только для review;
-- `semantic_report.json` — модель, метод и распределение score;
-- `semantic_auto_triage.json` — автоматические `same/related/distinct`, confidence и причины;
-- `semantic_groups.json` — группы консервативно признанных эквивалентов;
-- `unified_parameters_semantic_draft.json` — отдельный semantic-deduplicated draft;
-- `semantic_embeddings.f32` + metadata — локальный cache эмбеддингов.
-
-bge-score ничего не объединяет автоматически: решения `same/related/distinct` остаются отдельным этапом.
-
-Классификация `same/related/distinct` выполняется автоматически. На странице `/combinatorial-genesis`
-её можно переопределить вручную, но это не является обязательным этапом. Overrides сохраняются отдельно
-в `data/combinatorial-genesis/reviews/semantic_decisions.json` и не изменяют Flowmusic Genesis V2.
-
-## Immutable dataset version
-
-После подготовки корпуса версию можно зафиксировать командой:
-
-```powershell
-python python_engine/freeze-combinatorial-dataset.py
-```
-
-Версия получает content-addressed ID: повторный запуск с теми же данными переиспользует ту же папку.
-`datasets/latest.json` указывает на текущую experimental-версию. Внутри находятся `parameters.json`,
-`atoms.json`, `semantic_groups.json` и manifest с SHA-256. Временные метки и локальный Ollama endpoint
-не влияют на ID версии.
-
-## Runtime atom index
-
-Embedding model и Ollama endpoint берутся из общего раздела приложения **«Настройки»**. После смены
-модели runtime/composite index и live anchors нужно перестроить: векторы разных моделей не смешиваются.
-
-Для отладки отдельного этапа новой frozen-версии можно построить локальный qwen3-embedding:0.6b индекс атомов:
-
-```powershell
-python python_engine/build-combinatorial-runtime-index.py
-```
-
-Индекс сохраняется отдельно в `indexes/<version-id>/`, не изменяет frozen dataset и повторно
-используется при неизменных version/model/embedding text. Runtime preview ранжирует атомы по запросу,
-генерирует bounded candidates, применяет exact stop-list автономной library + frozen dataset и повторно сортирует
-целые имена кандидатов через qwen3-embedding:0.6b.
-
-## Value inference и experimental packages
-
-Отдельная страница `/combinatorial-synthesis` проводит весь BGE-only workflow: выбор исходных
-technical_name, детерминированную комбинацию frozen atoms, BGE rerank, ручной отбор, сохранение draft,
-dry-run и публикацию готовых параметров в автономную CG library. LLM в этом процессе не вызывается.
-В каждой карточке кандидата блок **«Проверить control values и metadata»** позволяет исправить
-`needs_review`, выбрать UI element, задать диапазон/options/default и проверить полный metadata-контракт:
-`name_ru`, `description_en`, `description_ru`, `category`, `sub_category`, три `lyria_prompt_tags` и семь
-`semantic_keywords`. До явного подтверждения review кандидат нельзя включить в публикуемый пакет.
-
-Кнопка **«Нормализовать описания»** запускает отдельный post-process через chat-модель из общих
-**«Настроек»**. Генерация technical_name и BGE ranking остаются без LLM. Chat-модель читает неизменяемую
-control schema, tags, keywords и полные metadata параметров-источников, но может вернуть только
-`name_ru`, `description_en`, `description_ru` и рекомендацию отбора. Перед запуском полный snapshot
-кандидатов и donor metadata сохраняется в `normalization-jobs/`, а ответы дописываются туда после каждого
-результата. Для компактной `hermes3:3b` запросы отправляются по одному кандидату, а модель удерживается в Ollama
-через `keep_alive`, поэтому между запросами она не перезагружается. Процесс можно остановить из UI. Ответы проходят
-JSON/schema/placeholder validation, а слишком длинный текст безопасно сокращается по границе предложения или слова.
-При ошибке ответ автоматически запрашивается повторно. В UI исходные donor-derived тексты и редактируемые LLM-тексты
-показываются рядом разными цветами. **«Применить LLM-отбор»** переносит нормализованные поля и отмечает
-только рекомендованные кандидаты с уже валидной control schema.
-
-Runtime preview выводит `quantity_kind`, `ui_element`, `unit`, диапазон, default и step только из
-совместимых parent donors. Доноры дополнительно ранжируются bge относительно полного candidate name.
-Если несколько источников не согласуются, кандидат остаётся `needs_review`; выдуманный диапазон ему не
-назначается.
-
-Кнопка `Save experimental package` создаёт content-addressed draft в `drafts/`. Повторное сохранение
-того же результата переиспользует package ID. Проверка публикации экспортирует только `auto_resolved`
-кандидаты в `exports/<package-id>/` и вычисляет simulated diff/hash. Публикация добавляет их в
-`library/parameters.json`, сохраняет резервную копию в `library/history/` и идемпотентна по package ID.
-
-## Автономная библиотека
-
-`reference/base_parameters.json` — неизменяемый стартовый снимок 2733 параметров V2. При первом запуске
-он копируется в локальную `library/parameters.json`. После этого preview, stop-list, value donors и
-публикация используют только собственную library; файлы Flowmusic Genesis V2 не читаются и не изменяются.
-На странице имя `FLOWMUSIC_COLLECTION_PROMPT_V1.md` открывает окно с актуальным текстом из `docs/prompts/FLOWMUSIC_COLLECTION_PROMPT_V1.md`.
-Канонические `library/parameters.json` и `library/manifest.json` не игнорируются Git, поэтому принятые
-результаты можно переносить вместе с проектом. Runtime indexes, exports и history-backups остаются локальными.
+`library/parameters.json` is required. `ensureGenesisLibrary` in `src/lib/combinatorial-genesis/library.ts` verifies that file and does not copy an archived reference snapshot into place. `reference/base_parameters.json` is absent from the current worktree; `src/lib/am-parameters-catalogue/catalogue.ts` treats that reference as an optional taxonomy source when present, not as the runtime library fallback.

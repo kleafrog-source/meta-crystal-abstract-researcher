@@ -1,10 +1,9 @@
 # <img src="../assets/readme-icons/combinatorial-genesis.svg" alt="" width="96" height="96" align="absmiddle" /> Combinatorial Genesis
 
-Проверка и обработка кандидатных данных для комбинаторных процессов: [`/combinatorial-genesis`](http://localhost:3000/combinatorial-genesis).
+Просмотр кандидатных данных для комбинаторных процессов: [`/combinatorial-genesis`](http://localhost:3000/combinatorial-genesis). Legacy pipeline обработки inbox отключён.
 
-- Просмотр inbox, коллекций и кандидатных записей.
-- Запуск доступных операций над коллекциями/пайплайном и проверка результатов.
-- Предпросмотр и публикация одобренных комбинаций; сгенерированный корпус не становится каталогом параметров.
-- Опубликованная библиотека параметров обслуживается в [Каталоге параметров](parameter-catalogue.ru.md).
+- Просмотр доступных записей коллекций, кандидатных пакетов и runtime atoms.
+- Явные действия с пакетами проверяют и помещают одобренных кандидатов в очередь изменений.
+- Все изменения live library подтверждайте в [Каталоге параметров](parameter-catalogue.ru.md); подготовку и векторизацию данных выполняйте в [Service Bay](service-bay.ru.md).
 
 [← README](../../README.ru.md) · [EN](combinatorial-genesis.md)

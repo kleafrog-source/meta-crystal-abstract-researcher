@@ -58,7 +58,9 @@ export type PublishNameConflict =
   | "source_excluded"
   | "source_archived_source_disabled"
   | "source_catalogue_stale"
-  | "source_unresolved";
+  | "source_unresolved"
+  | "package_queue_incomplete"
+  | "catalogue_change_pending";
 
 export function classifyPublishName(
   technicalName: string,

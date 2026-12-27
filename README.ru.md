@@ -2,7 +2,7 @@
 
 AM-Core — локальная рабочая среда для поиска опубликованных аудиопараметров, проверки их значений и переноса результатов поиска в сценарии работы с сессией и макросами. Режимы используют отдельные пути поиска и индексы для текста, аудио и спектрограмм; результаты можно просматривать и корректировать в интерфейсе.
 
-Авторитетный источник параметров продукта — опубликованная библиотека в **Каталоге параметров**. **Service Bay** показывает состояние и перестраивает производные индексы. **AM-Stage** использует эти индексы как рабочая среда сессии. Сгенерированный корпус или индекс не заменяет каталог.
+Авторитетный источник параметров продукта — опубликованная библиотека в **Каталоге параметров**. Изменения параметров и кандидаты из генераторов сначала попадают в его очередь; live library записывает подтверждённая кнопка commit в Header каталога. Подготовка данных, векторизация, проверка и подключение индексов выполняются через **Service Bay**. Обработка inbox выведена из рабочего процесса. **AM-Stage** использует подключённые индексы; корпус или индекс не заменяет каталог.
 
 ## Режимы
 
@@ -16,8 +16,8 @@ AM-Core — локальная рабочая среда для поиска о�
 | <img src="docs/assets/readme-icons/audio-clap-rag.svg" alt="" width="64" height="64" /> [Audio CLAP RAG](docs/modes/audio-clap-rag.ru.md) | Поиск кандидатов параметров по аудиозапросу с CLAP. |
 | <img src="docs/assets/readme-icons/morpho-acoustic-rag.svg" alt="" width="64" height="64" /> [Morpho-Acoustic RAG](docs/modes/morpho-acoustic-rag.ru.md) | Поиск кандидатов по изображению или спектрограмме через SigLIP2. |
 | <img src="docs/assets/readme-icons/am-vocal-morphology-matrix.svg" alt="" width="64" height="64" /> [AM-Vocal Morphology Matrix](docs/modes/am-vocal-morphology-matrix.ru.md) | Поиск и проверка вокальных параметров по структурированному описанию. |
-| <img src="docs/assets/readme-icons/combinatorial-genesis.svg" alt="" width="64" height="64" /> [Combinatorial Genesis](docs/modes/combinatorial-genesis.ru.md) | Проверка и обработка кандидатных материалов и runtime atoms. |
-| <img src="docs/assets/readme-icons/combinatorial-synthesis.svg" alt="" width="64" height="64" /> [Combinatorial Synthesis](docs/modes/combinatorial-synthesis.ru.md) | Создание, проверка и публикация комбинаций параметров из выбранных источников и смысловой цели. |
+| <img src="docs/assets/readme-icons/combinatorial-genesis.svg" alt="" width="64" height="64" /> [Combinatorial Genesis](docs/modes/combinatorial-genesis.ru.md) | Просмотр кандидатных материалов и runtime atoms; legacy inbox pipeline отключён. |
+| <img src="docs/assets/readme-icons/combinatorial-synthesis.svg" alt="" width="64" height="64" /> [Combinatorial Synthesis](docs/modes/combinatorial-synthesis.ru.md) | Создание и проверка комбинаций с постановкой одобренных кандидатов в очередь Каталога параметров. |
 | <img src="docs/assets/readme-icons/parameter-catalogue.svg" alt="" width="64" height="64" /> [Каталог параметров](docs/modes/parameter-catalogue.ru.md) | Просмотр, обслуживание, импорт и экспорт опубликованной библиотеки параметров. |
 | <img src="docs/assets/readme-icons/settings.svg" alt="" width="64" height="64" /> [Настройки](docs/modes/settings.ru.md) | Настройка языка, оформления, слотов моделей и доступности функций/банков. |
 | <img src="docs/assets/readme-icons/white-space-discovery.svg" alt="" width="64" height="64" /> [White Space Discovery](docs/modes/research-modes.ru.md#white-space-discovery) | Анализ разреженных областей опубликованного каталога. |
@@ -61,7 +61,18 @@ pnpm run dev
 
 ## Модели и лицензии
 
-В конфигурации предусмотрены семейства Qwen embeddings, EmbeddingGemma 2, LAION-CLAP, SigLIP2, опциональный LFM3 Audio и языковые модели Ollama. Точные ID, провайдеры и доступность настраиваются в Настройках. Соблюдайте лицензии и условия использования каждой исходной модели и набора данных.
+В конфигурации предусмотрены следующие семейства моделей:
+
+| Роль | Семейство / пример текущего значения по умолчанию | Источник |
+|---|---|---|
+| Текстовый embedding | Qwen3 · `qwen3-embedding:0.6b` | Qwen через Ollama |
+| Текстовый embedding | EmbeddingGemma 2 · `embeddinggemma-2:740m` | Google через Ollama |
+| Поиск аудио по тексту и наоборот | LAION-CLAP · `laion/clap-htsat-fused` | [LAION CLAP](https://github.com/LAION-AI/CLAP) |
+| Поиск по изображению/спектрограмме | Настраиваемые checkpoint SigLIP2 | [Google Big Vision](https://github.com/google-research/big_vision) |
+| Опциональная аудиомодель | LFM3-Audio | LiquidAI через Ollama |
+| Языковая модель | Выбранная оператором chat-модель Ollama | Каталог моделей Ollama |
+
+Настройки позволяют менять ID, провайдера и доступность моделей. Соблюдайте лицензии и требования к цитированию каждой исходной модели и набора данных.
 
 ## Документация
 

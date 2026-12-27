@@ -3,7 +3,7 @@
 Index status and manual maintenance at [`/service-bay`](http://localhost:3000/service-bay).
 
 - Inspect text-index and derived-anchor coverage for configured encoders.
-- Build or rebuild CLAP and SigLIP2 indexes and supported catalogue-derived indexes.
+- Prepare current-catalogue inputs, vectorize each configured bank, finalize candidate artifacts, then connect a selected version. Build or rebuild CLAP and SigLIP2 indexes through their explicit actions.
 - Review stale/missing states and job progress; use explicit refresh and stop controls where available.
 - Work modes consume indexes; Service Bay owns their manual rebuild controls.
 

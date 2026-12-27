@@ -2,7 +2,7 @@
 
 AM-Core is a local workbench for finding published audio-production parameters, reviewing their values, and carrying retrieval results into session and macro workflows. Audio, text, and spectrogram-oriented modes use separate retrieval paths and indexes; results can be reviewed and adjusted in the UI.
 
-The published parameter library in **Parameter Catalogue** is the product’s parameter authority. **Service Bay** reports and rebuilds indexes derived from that library. **AM-Stage** is the session workbench that consumes those indexes. A generated corpus or index is not the catalogue itself.
+The published parameter library in **Parameter Catalogue** is the product’s parameter authority. Parameter edits and generated candidate packages enter its change queue; the Header commit writes them to the live library. **Service Bay** prepares and vectorizes current-catalogue data, then validates and connects derived indexes. Inbox processing is retired. **AM-Stage** consumes the connected indexes. A generated corpus or index is not the catalogue itself.
 
 ## Modes
 
@@ -16,8 +16,8 @@ The published parameter library in **Parameter Catalogue** is the product’s pa
 | <img src="docs/assets/readme-icons/audio-clap-rag.svg" alt="" width="64" height="64" /> [Audio CLAP RAG](docs/modes/audio-clap-rag.md) | Retrieve parameter candidates from an audio query with CLAP. |
 | <img src="docs/assets/readme-icons/morpho-acoustic-rag.svg" alt="" width="64" height="64" /> [Morpho-Acoustic RAG](docs/modes/morpho-acoustic-rag.md) | Retrieve parameter candidates from an image or spectrogram with SigLIP2. |
 | <img src="docs/assets/readme-icons/am-vocal-morphology-matrix.svg" alt="" width="64" height="64" /> [AM-Vocal Morphology Matrix](docs/modes/am-vocal-morphology-matrix.md) | Search and review vocal-related parameters from a structured description. |
-| <img src="docs/assets/readme-icons/combinatorial-genesis.svg" alt="" width="64" height="64" /> [Combinatorial Genesis](docs/modes/combinatorial-genesis.md) | Inspect and process candidate material and runtime atoms. |
-| <img src="docs/assets/readme-icons/combinatorial-synthesis.svg" alt="" width="64" height="64" /> [Combinatorial Synthesis](docs/modes/combinatorial-synthesis.md) | Propose, review and publish parameter combinations from selected sources and a semantic goal. |
+| <img src="docs/assets/readme-icons/combinatorial-genesis.svg" alt="" width="64" height="64" /> [Combinatorial Genesis](docs/modes/combinatorial-genesis.md) | Inspect candidate material and runtime atoms; the legacy inbox pipeline is disabled. |
+| <img src="docs/assets/readme-icons/combinatorial-synthesis.svg" alt="" width="64" height="64" /> [Combinatorial Synthesis](docs/modes/combinatorial-synthesis.md) | Propose and review combinations, then stage approved candidates in Parameter Catalogue. |
 | <img src="docs/assets/readme-icons/parameter-catalogue.svg" alt="" width="64" height="64" /> [Parameter Catalogue](docs/modes/parameter-catalogue.md) | Browse, maintain, import and export the published parameter library. |
 | <img src="docs/assets/readme-icons/settings.svg" alt="" width="64" height="64" /> [Settings](docs/modes/settings.md) | Configure language, appearance, model slots and feature/bank availability. |
 | <img src="docs/assets/readme-icons/white-space-discovery.svg" alt="" width="64" height="64" /> [White Space Discovery](docs/modes/research-modes.md#white-space-discovery) | Explore sparse regions of the published catalogue. |
@@ -61,7 +61,18 @@ The application uses Ollama for configured embedding and language-model slots an
 
 ## Models and licenses
 
-Configured model families include Qwen embeddings, EmbeddingGemma 2, LAION-CLAP, SigLIP2, optional LFM3 audio, and Ollama language models. Exact IDs, providers and enablement are configurable in Settings. Respect the license and usage terms of each upstream model and dataset.
+Configured model families include:
+
+| Role | Configured family / current default example | Upstream project |
+|---|---|---|
+| Text embedding | Qwen3 · `qwen3-embedding:0.6b` | Qwen via Ollama |
+| Text embedding | EmbeddingGemma 2 · `embeddinggemma-2:740m` | Google via Ollama |
+| Audio-to-text retrieval | LAION-CLAP · `laion/clap-htsat-fused` | [LAION CLAP](https://github.com/LAION-AI/CLAP) |
+| Image/spectrogram retrieval | SigLIP2 checkpoints selected in Settings | [Google Big Vision](https://github.com/google-research/big_vision) |
+| Optional audio model | LFM3-Audio | LiquidAI via Ollama |
+| Language model | Operator-selected Ollama chat model | Ollama model catalog |
+
+Settings can override model IDs, providers and enablement. Follow the license and citation terms of each upstream model and dataset.
 
 ## Documentation
 

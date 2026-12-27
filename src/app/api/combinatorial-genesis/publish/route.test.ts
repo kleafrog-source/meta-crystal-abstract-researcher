@@ -169,16 +169,33 @@ describe("publish route rechecks current donor and candidate policy", () => {
     await fs.rm(root, { recursive: true, force: true });
   });
 
-  it("publishes a valid package fixture", async () => {
+  it("queues a valid package and applies it only through the catalogue commit", async () => {
     const packageId = "cg-draft-000000000001";
     await writeJson(`data/combinatorial-genesis/drafts/${packageId}.json`, makePackage(packageId));
     const response = await publish(packageId);
     const body = await response.json();
     expect(response.status).toBe(200);
-    expect(body.published).toBe(true);
+    expect(body.queued).toBe(true);
+    expect(body.published).toBe(false);
+    expect(body.writes_to_library).toBe(false);
+    expect(body.ready_for_catalogue_queue).toBe(true);
     expect(body.name_conflicts).toEqual([]);
     expect(JSON.parse(await fs.readFile("data/combinatorial-genesis/library/parameters.json", "utf8")))
-      .toHaveLength(3);
+      .toHaveLength(2);
+    const queued = JSON.parse(await fs.readFile("data/combinatorial-genesis/library/catalogue-queue.json", "utf8"));
+    expect(queued.items).toContainEqual(expect.objectContaining({ package_id: packageId, status: "pending", operation: "add" }));
+
+    const { commitCatalogueQueue, finishCatalogueQueue } = await import("../../../../lib/am-parameters-catalogue/commit");
+    const commit = await commitCatalogueQueue(queued.items.map((item: { id: string }) => item.id));
+    await finishCatalogueQueue(commit.queue_ids);
+    expect(JSON.parse(await fs.readFile("data/combinatorial-genesis/library/parameters.json", "utf8"))).toHaveLength(3);
+    expect(JSON.parse(await fs.readFile("data/combinatorial-genesis/library/manifest.json", "utf8")).published_package_ids)
+      .toContain(packageId);
+    const repeatedResponse = await publish(packageId);
+    const repeated = await repeatedResponse.json();
+    expect(repeatedResponse.status).toBe(200);
+    expect(repeated.already_published).toBe(true);
+    expect(repeated.writes_to_library).toBe(false);
   });
 
   it("accepts eligible package candidates and rejects auto-resolved candidates without quantity_kind", async () => {

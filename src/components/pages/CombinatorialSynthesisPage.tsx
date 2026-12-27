@@ -87,8 +87,10 @@ interface CandidatePackage {
 interface PublishResult {
   dry_run: boolean;
   published: boolean;
+  queued: boolean;
+  already_queued: boolean;
   already_published: boolean;
-  ready_for_library_publish: boolean;
+  ready_for_catalogue_queue: boolean;
   proposed_addition_count: number;
   library_before_count: number;
   simulated_after_count: number;
@@ -588,10 +590,10 @@ export function CombinatorialSynthesisPage() {
         </section> : null}
 
         {candidatePackage ? <section className="space-y-3 rounded-lg border border-emerald-400/20 bg-emerald-950/10 p-4">
-          <div><h2 className="font-mono text-sm font-semibold uppercase tracking-wide">3 · Проверка и пополнение базы</h2><p className="mt-1 text-xs text-zinc-400">Сначала выполните dry-run. Публикация пишет только в автономную CG library; публикация в основной каталог выполняется отдельным подтверждённым этапом.</p></div>
+          <div><h2 className="font-mono text-sm font-semibold uppercase tracking-wide">3 · Проверка и очередь Каталога</h2><p className="mt-1 text-xs text-zinc-400">Dry-run проверяет пакет. Готовые параметры попадут в очередь Каталога параметров; live library изменится только после подтверждения в Header Каталога.</p></div>
           <div className="rounded border border-emerald-400/20 bg-black/30 p-3 text-xs"><div className="font-mono text-emerald-200">{candidatePackage.package_id}</div><div className="mt-1 text-zinc-400">publishable {candidatePackage.summary.publishable_count}/{candidatePackage.summary.candidate_count} · needs review {candidatePackage.summary.needs_review_count}</div></div>
-          <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void publish(true)} disabled={busy !== null}><ShieldCheck className="size-4" />{busy === "check" ? "Проверка..." : "Проверить публикацию"}</Button><Button onClick={() => void publish(false)} disabled={busy !== null || !publishResult?.ready_for_library_publish}><Database className="size-4" />{busy === "publish" ? "Публикация..." : "Добавить в базу CG"}</Button></div>
-          {publishResult ? <div className={`rounded border p-3 text-xs ${publishResult.ready_for_library_publish ? "border-cyan-400/30 bg-cyan-950/20 text-cyan-100" : "border-amber-400/30 bg-amber-950/20 text-amber-100"}`}><div className="font-mono">{publishResult.published ? "published" : publishResult.already_published ? "already published" : publishResult.dry_run ? "dry-run" : "blocked"}</div><div className="mt-1">library {publishResult.library_before_count} → {publishResult.simulated_after_count} · additions {publishResult.proposed_addition_count}</div><div>collisions {publishResult.collisions.length} · schema errors {publishResult.schema_errors.length}</div>{publishResult.name_conflicts?.length ? <details className="mt-1"><summary className="cursor-pointer">Причины блокировки ({publishResult.name_conflicts.length})</summary><div className="mt-1 break-all">{publishResult.name_conflicts.map((item) => `${item.technical_name} (${item.reason})`).join(", ")}</div></details> : null}{publishResult.published ? <div className="mt-2 text-zinc-300">Параметры сохранены. Откройте Service Bay и перестройте индекс каталога и live anchors, чтобы они появились в поиске и Anchored control bank.</div> : null}</div> : null}
+          <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void publish(true)} disabled={busy !== null}><ShieldCheck className="size-4" />{busy === "check" ? "Проверка..." : "Проверить пакет"}</Button><Button onClick={() => void publish(false)} disabled={busy !== null || !publishResult?.ready_for_catalogue_queue}><Database className="size-4" />{busy === "publish" ? "Постановка в очередь..." : "Поставить в очередь Каталога"}</Button></div>
+          {publishResult ? <div className={`rounded border p-3 text-xs ${publishResult.ready_for_catalogue_queue ? "border-cyan-400/30 bg-cyan-950/20 text-cyan-100" : "border-amber-400/30 bg-amber-950/20 text-amber-100"}`}><div className="font-mono">{publishResult.already_published ? "already applied" : publishResult.already_queued ? "already queued" : publishResult.queued ? "queued for Parameter Catalogue" : publishResult.dry_run ? "dry-run" : "blocked"}</div><div className="mt-1">Catalogue preview {publishResult.library_before_count} → {publishResult.simulated_after_count} · additions {publishResult.proposed_addition_count}</div><div>collisions {publishResult.collisions.length} · schema errors {publishResult.schema_errors.length}</div>{publishResult.name_conflicts?.length ? <details className="mt-1"><summary className="cursor-pointer">Причины блокировки ({publishResult.name_conflicts.length})</summary><div className="mt-1 break-all">{publishResult.name_conflicts.map((item) => `${item.technical_name} (${item.reason})`).join(", ")}</div></details> : null}{publishResult.queued ? <div className="mt-2 text-zinc-300">Кандидаты ожидают подтверждения кнопкой Header в Каталоге параметров. После commit перестройте нужные индексы через Service Bay.</div> : null}</div> : null}
         </section> : null}
       </div>
     </div>

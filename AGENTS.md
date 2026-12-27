@@ -60,5 +60,5 @@ This project is indexed by GitNexus as **meta-crystal-abstract-researcher** (249
 
 - Active product surfaces include AM-Stage, Automation, Atomic Agent, Run Inspector, Combinatorial Genesis, and the current search/indexing tools.
 - The retired HotS constructor, legacy Pipelines UI/API, Enrichment page/API, Torus/Metis/GW-Collapser UI and APIs are archived outside the repository and must not be reintroduced by cleanup scripts.
-- The Combinatorial Genesis job pipeline (src/lib/combinatorial-genesis/pipeline-job.ts and its API) is active and distinct from the retired legacy Pipelines subsystem.
-- Preserve data/combinatorial-genesis/maintenance/active-corpus-cg-v1-6c36cee81a61; it contains the currently selected Qwen and EmbeddingGemma artifacts.
+- Legacy Combinatorial Genesis inbox processing is retired for routine work: `src/app/api/combinatorial-genesis/pipeline/route.ts` returns HTTP 410 for POST, and `startPipelineJob` / `restartPipelineJob` in `src/lib/combinatorial-genesis/pipeline-job.ts` are disabled. Parameter changes and final live-library writes go through Parameter Catalogue; candidate packages from generator pages are staged there and committed from its Header. Prepare, vectorize, finalize, and connect current-catalogue artifacts through Service Bay.
+- Resolve the active data version from `data/combinatorial-genesis/datasets/latest.json` for Qwen and `data/combinatorial-genesis/datasets/embeddinggemma2-latest.json` for EmbeddingGemma 2. Preserve artifacts selected by these pointers; do not hard-code a candidate or version ID.

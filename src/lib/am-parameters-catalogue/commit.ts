@@ -33,9 +33,26 @@ export async function commitCatalogueQueue(ids: string[]) {
     await fs.copyFile(GENESIS_EXCLUDED_PATH, `${HISTORY_DIR}/${registryBackup}`).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
     const tombstonesBackup = `catalogue-deleted-${now.replace(/[:.]/g, "-")}.json`;
     await fs.copyFile(TOMBSTONES_PATH, `${HISTORY_DIR}/${tombstonesBackup}`).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
+    const packageIdsToMarkPublished = new Set<string>();
+    const selectedByPackage = new Map<string, typeof selected>();
+    for (const item of selected) {
+      if (!item.package_id) continue;
+      const group = selectedByPackage.get(item.package_id) ?? [];
+      group.push(item);
+      selectedByPackage.set(item.package_id, group);
+    }
+    for (const [packageId, packageItems] of selectedByPackage) {
+      const expectedCount = packageItems[0]?.package_item_count;
+      const queuedCount = queue.items.filter((item) => item.package_id === packageId).length;
+      if (expectedCount && packageItems.length === expectedCount && queuedCount === expectedCount) {
+        packageIdsToMarkPublished.add(packageId);
+      }
+    }
+    const publishedPackageIds = new Set(manifest.published_package_ids ?? []);
+    for (const packageId of packageIdsToMarkPublished) publishedPackageIds.add(packageId);
     await replaceCatalogueFiles({
       "library/parameters.json": serialized,
-      "library/manifest.json": `${JSON.stringify({ ...manifest, updated_at: now, parameter_count: nextLibrary.length }, null, 2)}\n`,
+      "library/manifest.json": `${JSON.stringify({ ...manifest, updated_at: now, parameter_count: nextLibrary.length, published_package_ids: [...publishedPackageIds] }, null, 2)}\n`,
       "library/catalogue-deleted.json": `${JSON.stringify([...tombstoneNames].sort(), null, 2)}\n`,
       "registry/excluded.json": `${JSON.stringify(purgedRegistry, null, 2)}\n`,
     });
