@@ -44,7 +44,7 @@ export async function POST(request: Request) {
   const capability = textIndex === "embeddinggemma2" ? "text.gemma.resolved" : "text.qwen.resolved";
   if (!capabilityIsEnabled(settings.capabilityRegistry, capability)) return NextResponse.json({ error: `${capability} is disabled in Settings.` }, { status: 409 });
   const model = await getConfiguredTextIndexModel(textIndex);
-  const topK = Number.isFinite(body.top_k) ? Math.max(1, Math.min(30, Math.round(body.top_k!))) : 10;
+  const topK = Number.isFinite(body.top_k) ? Math.max(1, Math.min(100, Math.round(body.top_k!))) : 10;
   const slotOwner = "am-stage-server-stage2";
   if (!acquireEmbeddingModelSlot(slotOwner)) return NextResponse.json({ error: `Model slot is busy: ${getEmbeddingModelSlot()?.owner ?? "another operation"}` }, { status: 409 });
 

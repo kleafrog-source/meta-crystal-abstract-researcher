@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Sparkles } from "lucide-react";
+import { ChevronDown, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useUiText } from "@/lib/ui-i18n";
 
@@ -38,12 +38,16 @@ export function BriefLlmAssistant({ onApply }: { onApply: (brief: string) => voi
   };
 
   return (
-    <section aria-labelledby="am-stage-brief-assistant-title" className="mb-2 space-y-2 rounded-lg border border-cyan-400/20 bg-cyan-950/10 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <details open aria-labelledby="am-stage-brief-assistant-title" className="mb-2 rounded-lg border border-cyan-400/20 bg-cyan-950/10 p-3">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
         <div>
           <h3 id="am-stage-brief-assistant-title" className="text-xs font-semibold text-zinc-200">{t("Brief assistant")}</h3>
           <p className="mt-0.5 text-[10px] text-zinc-500">{t("Describe the sound you want; the generated text will replace the Brief below.")}</p>
         </div>
+        <ChevronDown className="am-stage-disclosure-chevron size-3.5 shrink-0 text-zinc-400" />
+      </summary>
+      <div className="mt-2 space-y-2">
+        <div className="flex justify-end">
         <label className="flex items-center gap-2 text-[10px] text-zinc-400">
           <span>{t("Provider")}</span>
           <select aria-label={t("Brief assistant provider")} value={provider} disabled={busy} onChange={(event) => setProvider(event.target.value as BriefProvider)} className="h-8 rounded-md border border-white/15 bg-zinc-950 px-2 text-xs text-zinc-100">
@@ -51,7 +55,7 @@ export function BriefLlmAssistant({ onApply }: { onApply: (brief: string) => voi
             <option value="ollama">Ollama</option>
           </select>
         </label>
-      </div>
+        </div>
       <label className="sr-only" htmlFor="am-stage-brief-assistant-prompt">{t("Prompt for Brief")}</label>
       <textarea id="am-stage-brief-assistant-prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} maxLength={4000} rows={2} disabled={busy} placeholder={t("Example: write a polished drum and bass sound Brief")}
         className="w-full resize-y rounded-md border border-white/15 bg-black/40 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60" />
@@ -62,6 +66,7 @@ export function BriefLlmAssistant({ onApply }: { onApply: (brief: string) => voi
         {completedBy ? <span role="status" className="text-[10px] text-emerald-300">{t("Brief filled")}: {completedBy}</span> : null}
         {error ? <span role="alert" className="text-[10px] text-rose-300">{error}</span> : null}
       </div>
-    </section>
+      </div>
+    </details>
   );
 }

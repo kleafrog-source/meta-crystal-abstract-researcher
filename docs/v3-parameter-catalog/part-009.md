@@ -1,50 +1,7 @@
 # V3 technical names · part 9
 
-Generated: 2026-11-11T10:06:29.679Z
+Generated: 2026-12-24T20:37:43.542Z
 
-## rhythm_and_structure / generative_rhythm
-
-- rhythmic_accent_probability_ratio
-- rhythmic_pattern_ghost_note_probability_ratio
-- rhythmic_pattern_ghost_note_velocity_ratio
-- rhythmic_pattern_syncopation_accent_boost_db
-- rhythmic_pattern_syncopation_density_index
-- rhythmic_pattern_syncopation_groove_humanize_amount_percent
-- rhythmic_pattern_syncopation_groove_humanize_curve
-- rhythmic_pattern_syncopation_groove_humanize_decay_ms
-- rhythmic_pattern_syncopation_groove_humanize_distribution
-- rhythmic_pattern_syncopation_groove_humanize_fade_in_ms
-- rhythmic_pattern_syncopation_groove_humanize_lfo_depth
-- rhythmic_pattern_syncopation_groove_humanize_lfo_depth_mode
-- rhythmic_pattern_syncopation_groove_humanize_lfo_depth_ratio
-- rhythmic_pattern_syncopation_groove_humanize_lfo_phase_deg
-- rhythmic_pattern_syncopation_groove_humanize_lfo_phase_mode
-- rhythmic_pattern_syncopation_groove_humanize_lfo_phase_offset_deg_value
-- rhythmic_pattern_syncopation_groove_humanize_lfo_phase_offset_ratio
-- rhythmic_pattern_syncopation_groove_humanize_lfo_phase_ratio
-- rhythmic_pattern_syncopation_groove_humanize_lfo_rate_hz
-- rhythmic_pattern_syncopation_groove_humanize_lfo_waveform
-- rhythmic_pattern_syncopation_groove_humanize_phase_offset_deg
-- rhythmic_pattern_syncopation_groove_humanize_ratio
-- rhythmic_pattern_syncopation_groove_humanize_seed
-- rhythmic_pattern_syncopation_groove_shift_ms
-- rhythmic_pattern_syncopation_humanize_bounds_ms
-- rhythmic_pattern_syncopation_humanize_jitter_ms
-- rhythmic_pattern_syncopation_humanize_pivot_step
-- rhythmic_pattern_syncopation_shift_steps
-- rhythmic_pattern_syncopation_weight_decay_ratio
-- rhythmic_syncopation_weight_index
-## rhythm_and_structure / grid_tempo
-
-- rhythmic_grid_bpm
-## rhythm_and_structure / groove_pattern
-
-- groove_pattern_emphasis_shift
-- groove_pattern_randomization_amount
-- groove_swing_quantization
-## rhythm_and_structure / groove_quantization
-
-- drum_machine_swing_groove_percentage
 ## rhythm_and_structure / groove_templates
 
 - rhythm_structure_groove_template_offset_ms_array
@@ -958,3 +915,94 @@ Generated: 2026-11-11T10:06:29.679Z
 - spatial_reverb_early_reflection_level_db
 - spatial_reverb_reflection_delay_spread_ms
 - spatial_reverb_reflection_filter_frequency
+- temple_ir_early_reflection_suppression_db
+- temple_ir_early_reflection_suppression_ratio
+## spatial_audio / early_reflection
+
+- vibe_primal_ice_early_reflection_gain_db
+## spatial_audio / echo_diffusion
+
+- ghost_echo_diffusion
+## spatial_audio / eigenvalue_damping
+
+- fdn_reverb_matrix_eigenvalue_damping_decay
+## spatial_audio / elevation
+
+- spatial_elevation_cue_amount
+- spatial_height_filter_frequency_hz
+## spatial_audio / emotional_context
+
+- scene_description_mood
+## spatial_audio / emotional_reverberation
+
+- melancholic_decay_reverb_diffusion_percentage
+- somber_abyssal_reverb_decay_time_s
+## spatial_audio / environmental_acoustics
+
+- ambient_room_scattering_coefficient_ratio
+## spatial_audio / environmental_context
+
+- scene_description_environment
+## spatial_audio / feedback_control
+
+- simple_stereo_delay_feedback_percent
+## spatial_audio / feedback_damping
+
+- asymmetric_delay_cross_mix_feedback_damping_hz
+## spatial_audio / feedback_delay
+
+- force_feedback_delay_compensation
+## spatial_audio / feedback_phase_inversion
+
+- asymmetric_delay_feedback_phase_inversion_toggle
+## spatial_audio / field_processing
+
+- geometric_current_stereo_field_pan_rate
+## spatial_audio / flanger_effect
+
+- flanger_delay_line_min_time_ms
+## spatial_audio / fm_synthesis
+
+- fm_carrier_modulator_phase_coherence_lock
+## spatial_audio / frequency_split
+
+- stereo_imager_frequency_split_point_hz
+## spatial_audio / gaze_controlled_spatial_positioning
+
+- eye_tracking_gaze_focus_audio_pan
+## spatial_audio / grain_position_scatter
+
+- granular_position_scatter_variance
+## spatial_audio / granular_cloud_dispersion
+
+- granular_cloud_particle_dispersion_radius
+## spatial_audio / granular_diffusion
+
+- granular_diffuse_cloud_spatial_anisotropy_index
+## spatial_audio / granular_spatial
+
+- granular_freeze_spray_percent
+## spatial_audio / granular_spatialization
+
+- granular_cloud_spatial_diffusion_radius_m
+- granular_cloud_spatial_dispersion_ratio
+## spatial_audio / granular_spread
+
+- granular_diffuse_cloud_spatial_spread_angle_deg
+## spatial_audio / gravity_coefficient
+
+- isomorph_proprioceptive_weight_gravity_coefficient
+## spatial_audio / gravity_phase_inversion
+
+- isomorph_vestibular_gravity_pull_phase_inversion
+## spatial_audio / gravity_pull
+
+- isomorph_proprioceptive_weight_gravity_pull
+## spatial_audio / grouping_control
+
+- perceptual_grouping_continuity_bias
+- perceptual_grouping_proximity_weight
+- perceptual_grouping_similarity_threshold
+## spatial_audio / gyro_panning
+
+- isomorph_kinesthetic_gyroscopic_panning_rate

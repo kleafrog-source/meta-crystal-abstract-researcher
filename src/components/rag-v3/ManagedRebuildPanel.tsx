@@ -103,6 +103,46 @@ interface JobSnapshot {
   log_tail: string[];
 }
 
+interface ExternalJobView { progress: string; logs: string[] }
+interface ClapJobSnapshot {
+  status?: string;
+  events?: Array<{ event?: string; level?: string; msg?: string; value?: number; step?: string }>;
+}
+interface SiglipJobSnapshot {
+  running?: boolean;
+  started_at?: number;
+  exit_code?: number | null;
+  last_error?: string | null;
+  progress?: { stage?: string | null; current?: number; total?: number };
+  log_tail?: string[];
+}
+
+function clapJobView(job?: ClapJobSnapshot | null): ExternalJobView {
+  const events = job?.events ?? [];
+  const progressEvent = [...events].reverse().find((event) => event.event === "progress");
+  const logs = events.map((event) => event.event === "progress"
+    ? `${event.step || "Progress"}${typeof event.value === "number" ? ` · ${Math.round(event.value)}%` : ""}`
+    : event.msg || (event.event === "done" ? "Completed" : event.event || "")).filter(Boolean);
+  return { progress: progressEvent ? `${progressEvent.step || "Progress"}${typeof progressEvent.value === "number" ? ` · ${Math.round(progressEvent.value)}%` : ""}` : "", logs: logs.slice(-12) };
+}
+
+function siglipJobView(job?: SiglipJobSnapshot | null): ExternalJobView {
+  const progress = job?.progress;
+  const progressLabel = progress?.total
+    ? `${progress.stage || "Indexing"} · ${progress.current ?? 0}/${progress.total}`
+    : "";
+  const logs = (job?.log_tail ?? []).map((line) => {
+    try {
+      const event = JSON.parse(line) as { event?: string; level?: string; msg?: string; stage?: string; current?: number; total?: number };
+      if (event.event === "progress") return `${event.stage || "Indexing"} · ${event.current ?? 0}/${event.total ?? 0}`;
+      if (event.msg) return event.msg;
+      return line;
+    } catch { return line; }
+  });
+  if (job?.last_error && !logs.includes(job.last_error)) logs.push(job.last_error);
+  return { progress: progressLabel, logs: logs.slice(-12) };
+}
+
 async function responseJson<T>(response: Response): Promise<T> {
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("application/json")) {
@@ -139,7 +179,7 @@ export function ManagedRebuildPanel() {
   const t = useUiText();
   const reasonText = (source: string) => {
     const missingInputPrefix = "required builder input is missing: ";
-    if (source.startsWith(missingInputPrefix)) return `${t("Missing builder input")}: ${source.slice(missingInputPrefix.length)}`;
+    if (source.startsWith(missingInputPrefix)) return `${t("Missing vectorization input")}: ${source.slice(missingInputPrefix.length)}`;
     return t(source);
   };
   const language = useUiLanguage();
@@ -152,6 +192,7 @@ export function ManagedRebuildPanel() {
   const [preflight, setPreflight] = useState<BuildPreflight | null>(null);
   const [job, setJob] = useState<JobSnapshot>(emptyJob);
   const [externalJobs, setExternalJobs] = useState({ clap: "idle", siglip: "idle" });
+  const [externalJobViews, setExternalJobViews] = useState<{ clap: ExternalJobView; siglip: ExternalJobView }>({ clap: { progress: "", logs: [] }, siglip: { progress: "", logs: [] } });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [operationStarted, setOperationStarted] = useState(false);
@@ -184,12 +225,13 @@ export function ManagedRebuildPanel() {
         fetch("/api/morpho/status?view=job", { cache: "no-store" }),
       ]);
       const [clapJob, siglipJob] = await Promise.all([
-        responseJson<{ job?: { status?: string } | null }>(clapResponse),
-        responseJson<{ job?: { running?: boolean } | null }>(siglipResponse),
+        responseJson<{ job?: ClapJobSnapshot | null }>(clapResponse),
+        responseJson<{ job?: SiglipJobSnapshot | null }>(siglipResponse),
       ]);
+      setExternalJobViews({ clap: clapJobView(clapJob.job), siglip: siglipJobView(siglipJob.job) });
       setExternalJobs({
         clap: clapJob.job?.status === "running" ? "running" : clapJob.job?.status === "failed" ? "error" : clapJob.job ? "complete" : "idle",
-        siglip: siglipJob.job?.running ? "running" : "idle",
+        siglip: siglipJob.job?.running ? "running" : siglipJob.job?.started_at ? siglipJob.job.exit_code === 0 ? "complete" : "error" : "idle",
       });
       wasRunning.current = payload.job.running;
     } catch (caught) {
@@ -218,12 +260,13 @@ export function ManagedRebuildPanel() {
       fetch("/api/morpho/status?view=job", { cache: "no-store" }),
     ]);
     const [clapJob, siglipJob] = await Promise.all([
-      responseJson<{ job?: { status?: string } | null }>(clapResponse),
-      responseJson<{ job?: { running?: boolean } | null }>(siglipResponse),
+      responseJson<{ job?: ClapJobSnapshot | null }>(clapResponse),
+      responseJson<{ job?: SiglipJobSnapshot | null }>(siglipResponse),
     ]);
+    setExternalJobViews({ clap: clapJobView(clapJob.job), siglip: siglipJobView(siglipJob.job) });
     setExternalJobs({
       clap: clapJob.job?.status === "running" ? "running" : clapJob.job?.status === "failed" ? "error" : clapJob.job ? "complete" : "idle",
-      siglip: siglipJob.job?.running ? "running" : "idle",
+      siglip: siglipJob.job?.running ? "running" : siglipJob.job?.started_at ? siglipJob.job.exit_code === 0 ? "complete" : "error" : "idle",
     });
     if (wasRunning.current && !payload.job.running) {
       wasRunning.current = false;
@@ -367,6 +410,7 @@ export function ManagedRebuildPanel() {
 
   return (
     <div className="space-y-3 rounded-lg border border-cyan-500/25 bg-cyan-950/10 p-3">
+      <p className="text-xs text-zinc-400">{t("Service Bay Prepare starts only when you press Prepare source files. Root rebuild.py rebuilds the application and does not prepare or vectorize parameter artifacts.")}</p>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold">
@@ -377,14 +421,14 @@ export function ManagedRebuildPanel() {
         </div>
         {audit && !audit.active_corpus_ready ? <p role="status" className="w-full rounded border border-amber-500/30 bg-amber-950/20 p-2 text-xs text-amber-200">{audit.active_corpus_block_reason ? reasonText(audit.active_corpus_block_reason) : null}</p> : null}
         <div className="flex flex-wrap gap-2">
-          <V3Tooltip content={t("Read-only check of the effective catalogue snapshot, local model availability, output path, jobs, and build dependencies. It does not run embeddings.")}><span className="inline-flex"><Button size="sm" variant="outline" onClick={() => void refreshPreflight()} disabled={loading || job.running}><Database className="size-3.5" />{t("Check build readiness")}</Button></span></V3Tooltip>
-              <V3Tooltip content={t("Prepares and verifies all model-free inputs for supported table rows, including CLAP/SigLIP, Qwen, and Gemma row plans. No embedding/inference model is called; active runtime files and completed candidate vectors are untouched.")}><span className="inline-flex"><Button size="sm" variant="outline" onClick={() => void start("corpus_candidate")} disabled={loading || job.running || !preflight?.can_prepare_candidate} title={!preflight ? t("Check build readiness first") : undefined}>{t("Prepare source files · no model")}</Button></span></V3Tooltip>
+          <V3Tooltip content={t("Read-only check of the effective catalogue snapshot, local model availability, output path, jobs, and artifact dependencies. It does not run embeddings.")}><span className="inline-flex"><Button size="sm" variant="outline" onClick={() => void refreshPreflight()} disabled={loading || job.running}><Database className="size-3.5" />{t("Check artifact readiness")}</Button></span></V3Tooltip>
+              <V3Tooltip content={t("Prepares and verifies all model-free inputs for supported table rows, including CLAP/SigLIP, Qwen, and Gemma row plans. No embedding/inference model is called; active runtime files and completed candidate vectors are untouched.")}><span className="inline-flex"><Button size="sm" variant="outline" onClick={() => void start("corpus_candidate")} disabled={loading || job.running || !preflight?.can_prepare_candidate} title={!preflight ? t("Check artifact readiness first") : undefined}>{t("Prepare source files · no model")}</Button></span></V3Tooltip>
           {(() => {
             const candidate = qwenWorkset;
             const candidateId = candidate?.candidate_id as string | undefined;
             const canFinalize = Boolean(candidateId && candidate?.finalization_status !== "complete" && preflight?.can_finalize_candidate);
             return <>
-              <V3Tooltip content={t("Checks that every Qwen artifact row was built and validates saved files only. It never starts missing vectorization or calls a model.")}><span className="inline-flex"><Button size="sm" variant="outline" onClick={() => candidateId && void start("finalize_candidate", candidateId)} disabled={loading || job.running || !canFinalize}>{t("Finalize Qwen set")}</Button></span></V3Tooltip>
+              <V3Tooltip content={t("Checks that every Qwen artifact row was generated and validates saved files only. It never starts missing vectorization or calls a model.")}><span className="inline-flex"><Button size="sm" variant="outline" onClick={() => candidateId && void start("finalize_candidate", candidateId)} disabled={loading || job.running || !canFinalize}>{t("Finalize Qwen set")}</Button></span></V3Tooltip>
               {(() => {
                 const ready = audit?.corpus_candidates.find((item) => item.source_revision === audit.effective_catalogue_revision && item.finalization_status === "complete" && item.qwen_bundle_status === "complete" && item.status === "ready_to_connect" && typeof item.version_id === "string" && typeof item.candidate_id === "string");
                 return ready?.candidate_id ? <V3Tooltip content={t("Connects the finalized current-snapshot Qwen set. Changes only the Qwen active pointer; no model is called.")}><Button size="sm" disabled={loading || job.running || !preflight?.can_activate} title={preflight?.activation_reason} onClick={() => void candidateAction("activate-candidate", String(ready.candidate_id))}>{t("Connect finalized set")}</Button></V3Tooltip> : null;
@@ -395,16 +439,16 @@ export function ManagedRebuildPanel() {
             </>;
           })()}
           <V3Tooltip content={t(job.safe_to_stop ? "Stops an isolated runtime atom candidate; active files are untouched until validation." : "This operation writes active artifacts and cannot be stopped safely; wait for completion.")}><span className="inline-flex"><Button size="sm" variant="destructive" onClick={() => void stop()} disabled={!job.running || loading || !job.safe_to_stop}><Square className="size-3.5" />{t("Stop")}</Button></span></V3Tooltip>
-          <V3Tooltip content={t("Refreshes local manifests and fingerprints on demand. Does not start a rebuild or load a model.")}><span className="inline-flex"><Button size="sm" variant="outline" onClick={() => void refreshAudit()} disabled={loading}><RefreshCw className="size-3.5" />{t("Refresh index status")}</Button></span></V3Tooltip>
+          <V3Tooltip content={t("Refreshes local manifests and fingerprints on demand. Does not start Prepare or Vectorize and does not load a model.")}><span className="inline-flex"><Button size="sm" variant="outline" onClick={() => void refreshAudit()} disabled={loading}><RefreshCw className="size-3.5" />{t("Refresh index status")}</Button></span></V3Tooltip>
         </div>
       </div>
 
       {preflight ? <div className="rounded border border-white/10 bg-black/25 p-2 text-xs" role="status">
         <div><strong>{t(preflight.can_prepare_candidate ? "Prepare can start without a model" : "Prepare is blocked")}</strong> · {t("source")}: <code>{t(preflight.source.kind)}</code> · {preflight.source.parameter_count} · {t("revision")}: <code>{preflight.source.revision.slice(0, 12)}</code> · {t("snapshot")}: <code>{preflight.source.content_sha256.slice(0, 12)}</code> · {t("tombstoned/excluded")}: <code>{preflight.source.tombstoned_live_count}/{preflight.source.excluded_live_count}</code> · {t("model")}: <code>{preflight.model.model}</code> ({preflight.model.installed ? t("installed") : t("unavailable")}) · {t("RAM")}: <code>{(preflight.available_memory_bytes / 1024 ** 3).toFixed(1)} GiB</code> / {t("minimum 2 GiB")} · {t("output")}: {preflight.output_writable ? t("writable") : t("unavailable")}</div>
         {preflight.candidate_blockers.length ? <div className="mt-1 text-amber-300">{preflight.candidate_blockers.map(reasonText).join("; ")}</div> : null}
-        {!preflight.builder_dependencies.ready ? <div className="mt-1 text-amber-300">{t("Missing builder inputs")}: {preflight.builder_dependencies.missing.map(reasonText).join("; ")}</div> : null}
-        <div className="mt-1">{t("Qwen row actions")}: {t("each Build button creates only its named artifact; dependent rows name their prerequisite row")}</div>
-        <div className="mt-1">{t("Finalize")}: {preflight.can_finalize_candidate ? t("all Qwen artifact rows are present; technical validation only") : t("build each required Qwen artifact row first; Finalize never vectorizes missing outputs")}</div>
+        {!preflight.builder_dependencies.ready ? <div className="mt-1 text-amber-300">{t("Missing vectorization inputs")}: {preflight.builder_dependencies.missing.map(reasonText).join("; ")}</div> : null}
+        <div className="mt-1">{t("Qwen row actions")}: {t("each Vectorize button creates only its named artifact; dependent rows name their prerequisite row")}</div>
+        <div className="mt-1">{t("Finalize")}: {preflight.can_finalize_candidate ? t("all Qwen artifact rows are present; technical validation only") : t("vectorize each required Qwen artifact row first; Finalize never vectorizes missing outputs")}</div>
         <div className="mt-1">{t("Connection")}: {preflight.can_activate ? t("available for a finalized current-snapshot candidate") : reasonText(preflight.activation_reason)}</div>
         {preflight.qwen_candidate ? <div className="mt-1">{t("Current candidate")}: <code>{preflight.qwen_candidate.version_id}</code> · {t(preflight.qwen_candidate.bundle_status ?? "unknown")} · {t("revision")}: <code>{preflight.qwen_candidate.source_revision?.slice(0, 12)}</code> · {t("model")}: <code>{preflight.qwen_candidate.model}</code></div> : null}
         {preflight.model.check_error ? <div className="mt-1 text-amber-300">{reasonText(preflight.model.check_error)}</div> : null}
@@ -413,12 +457,12 @@ export function ManagedRebuildPanel() {
       <details className="rounded border border-white/10 bg-black/20 p-2 text-xs">
         <summary className="cursor-pointer font-medium">{t("Update order by index family")}</summary>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-zinc-300">
-          <li><strong>Qwen3:</strong> {t("Prepare source files (no model) → build only the selected artifact row → Finalize validates already-built files only → connect separately. Anchors, Range, and Select name the Qwen3 text index row as a prerequisite.")}</li>
-          <li><strong>Gemma:</strong> {t("Prepare stores snapshot-bound Gemma inputs. Build buttons write only their named artifact into the inactive Gemma candidate; Runtime atoms, text index, anchors, Range, Select, and relations are separate rows. Finalize validates saved outputs without vectorizing; Connect changes only the Gemma pointer.")}</li>
-          <li><strong>CLAP:</strong> {t("Refresh the CLAP status, then use Build. Its builder captures one effective snapshot, reuses compatible CLAP vectors and checks source freshness before publishing its index. There is no separate comparison or latest activation for this independent modality index.")}</li>
-          <li><strong>Morpho / SigLIP2:</strong> {t("Refresh the SigLIP status, then use Build. It captures the current effective snapshot, reuses matching row vectors, stages the index and swaps it after a freshness check. It is an independent modality index with no separate candidate comparison or latest activation.")}</li>
+          <li><strong>Qwen3:</strong> {t("Prepare source files (no model) → vectorize only the selected artifact row → Finalize validates already-generated files only → connect separately. Anchors, Range, and Select name the Qwen3 text index row as a prerequisite.")}</li>
+          <li><strong>Gemma:</strong> {t("Prepare stores snapshot-bound Gemma inputs. Vectorize buttons write only their named artifact into the inactive Gemma candidate; Runtime atoms, text index, anchors, Range, Select, and relations are separate rows. Finalize validates saved outputs without vectorizing; Connect changes only the Gemma pointer.")}</li>
+          <li><strong>CLAP:</strong> {t("Refresh the CLAP status, then use Vectorize. Its vectorizer captures one effective snapshot, reuses compatible CLAP vectors and checks source freshness before publishing its index. There is no separate comparison or latest activation for this independent modality index.")}</li>
+          <li><strong>Morpho / SigLIP2:</strong> {t("Refresh the SigLIP status, then use Vectorize. It captures the current effective snapshot, reuses matching row vectors, stages the index and swaps it after a freshness check. It is an independent modality index with no separate candidate comparison or latest activation.")}</li>
         </ol>
-        <p className="mt-2 text-amber-200">{t("CLAP and SigLIP status checks are read-only. Their Build buttons perform real model inference when the user starts them.")}</p>
+        <p className="mt-2 text-amber-200">{t("CLAP and SigLIP status checks are read-only. Their Vectorize buttons perform real model inference when the user starts them.")}</p>
       </details>
 
       {audit ? <>
@@ -434,8 +478,8 @@ export function ManagedRebuildPanel() {
               {columnHeader("Job", "Last known job state for this artifact row. Running and error states are refreshed while jobs are active.")}
               {columnHeader("Runtime", "In use means runtime readers resolve this artifact through the active path; inactive outputs are not read.")}
               {columnHeader("Rows / expected", "Number of rows currently stored and the expected row count for this artifact.")}
-              {columnHeader("Reused / computed", "Count of compatible saved vectors reused and new vectors computed in the latest build.")}
-              {columnHeader("Reason / runtime path", "Build time, validation reason, actual runtime read path and data/vector fingerprints.")}
+              {columnHeader("Reused / computed", "Count of compatible saved vectors reused and new vectors computed in the latest vectorization.")}
+              {columnHeader("Reason / runtime path", "Vectorization time, validation reason, actual runtime read path and data/vector fingerprints.")}
               {columnHeader("Prepare / dependencies", "Prepared input files are model-free. Missing inputs and prerequisite rows are listed here.")}
               {columnHeader("Action", "The button operates only on this row. Vectorization may call the model; preparation and finalization do not.")}
             </tr></thead>
@@ -445,8 +489,19 @@ export function ManagedRebuildPanel() {
                 <td className="p-2">{artifact.model ?? "—"}<div className="text-zinc-500">{artifact.dimensions ?? "—"}D · {artifact.kind === "clap" || artifact.kind === "siglip" ? t("local / CPU") : t("Ollama")}</div></td>
                 <td className="p-2"><Badge variant={artifact.source_freshness === "current" ? "secondary" : "outline"}>{t(artifact.source_freshness)}</Badge><div className="mt-1 text-[9px] text-zinc-500">{t(artifact.status)}</div></td>
                 <td className="p-2"><Badge variant={artifact.vectors_ready ? "secondary" : "outline"}>{artifact.vectors_ready ? t("ready") : t("missing / invalid")}</Badge></td>
-                <td className="p-2"><Badge variant={artifact.candidate_status === "complete" || artifact.candidate_status === "vectorization_complete" ? "secondary" : "outline"}>{t(artifact.candidate_status ?? (artifact.kind === "clap" || artifact.kind === "siglip" ? "separate runtime index" : "no prepared set"))}</Badge>{artifact.candidate_path ? <div className="max-w-40 break-all font-mono text-[9px] text-zinc-500">{artifact.kind === "clap" || artifact.kind === "siglip" ? t(candidateArtifactOutputLabel(artifact.kind)) : candidateArtifactOutputLabel(artifact.kind)}</div> : null}</td>
-                <td className="p-2"><Badge variant={(artifact.kind === "clap" ? externalJobs.clap : artifact.kind === "siglip" ? externalJobs.siglip : artifact.job_status) === "error" ? "destructive" : (artifact.kind === "clap" ? externalJobs.clap : artifact.kind === "siglip" ? externalJobs.siglip : artifact.job_status) === "running" ? "outline" : "secondary"}>{t(artifact.kind === "clap" ? externalJobs.clap : artifact.kind === "siglip" ? externalJobs.siglip : artifact.job_status)}</Badge></td>
+                <td className="p-2"><Badge variant={artifact.candidate_status === "complete" || artifact.candidate_status === "vectorization_complete" ? "secondary" : "outline"}>{t(artifact.candidate_status === "not built" ? "not generated" : artifact.candidate_status ?? (artifact.kind === "clap" || artifact.kind === "siglip" ? "separate runtime index" : "no prepared set"))}</Badge>{artifact.candidate_path ? <div className="max-w-40 break-all font-mono text-[9px] text-zinc-500">{artifact.kind === "clap" || artifact.kind === "siglip" ? t(candidateArtifactOutputLabel(artifact.kind)) : candidateArtifactOutputLabel(artifact.kind)}</div> : null}</td>
+                <td className="p-2"><Badge variant={(artifact.kind === "clap" ? externalJobs.clap : artifact.kind === "siglip" ? externalJobs.siglip : artifact.job_status) === "error" ? "destructive" : (artifact.kind === "clap" ? externalJobs.clap : artifact.kind === "siglip" ? externalJobs.siglip : artifact.job_status) === "running" ? "outline" : "secondary"}>{t(artifact.kind === "clap" ? externalJobs.clap : artifact.kind === "siglip" ? externalJobs.siglip : artifact.job_status)}</Badge>
+                  {artifact.kind === "clap" || artifact.kind === "siglip" ? (() => {
+                    const view = artifact.kind === "clap" ? externalJobViews.clap : externalJobViews.siglip;
+                    return <div className="mt-1 min-w-40 max-w-64 text-[9px] text-zinc-400">
+                      {view.progress ? <div className="mb-1 break-words text-cyan-200">{view.progress}</div> : null}
+                      {view.logs.length ? <details className="rounded border border-white/10 px-1.5 py-1">
+                        <summary className="cursor-pointer text-zinc-300">{t("Process log")} · {view.logs.length}</summary>
+                        <div className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono leading-relaxed">{view.logs.map((line, index) => <div key={`${index}-${line.slice(0, 20)}`}>{line}</div>)}</div>
+                      </details> : <div className="mt-1 text-zinc-600">{t("No process log yet")}</div>}
+                    </div>;
+                  })() : null}
+                </td>
                 <td className="p-2">{t(artifact.runtime_in_use ? "in use" : "inactive")}</td>
                 <td className="p-2 font-mono">{artifact.row_count} / {artifact.expected_count}</td>
                 <td className="p-2 font-mono">{artifact.embeddings_reused ?? "—"} / {artifact.embeddings_computed ?? "—"}</td>
@@ -460,14 +515,14 @@ export function ManagedRebuildPanel() {
                     return <><div>{t("effective catalogue content SHA")}: <code>{artifact.preparation_fingerprint?.slice(0, 12) ?? "—"}</code></div><div>{t("serialized snapshot file SHA")}: <code>{artifact.snapshot_file_fingerprint?.slice(0, 12) ?? "—"}</code></div>
                       <div className="mt-1">{artifact.prepared_inputs.length ? artifact.prepared_inputs.map((file) => preparedInputLabel(file, artifact.prepared_input_dispositions[file] ?? "verified", t)).join(", ") : t("not prepared")}</div>
                       {artifact.prepared_inputs.length && !missingInputs.length ? <div className="mt-1 text-emerald-300">{t("inputs prepared and read-back verified")}</div> : <div className="mt-1 text-amber-300">{t("missing inputs")}: {missingInputs.join(", ") || t("not prepared")}</div>}
-                      {gemmaRow && (artifact.candidate_status !== "complete" || !artifact.runtime_in_use) ? <div className="mt-1 text-amber-300">{t(artifact.candidate_status === "complete" ? "Gemma output is saved in the inactive candidate; Gemma Connect remains separate." : "Gemma build writes only this row into the inactive Gemma candidate.")}</div> : null}
+                      {gemmaRow && (artifact.candidate_status !== "complete" || !artifact.runtime_in_use) ? <div className="mt-1 text-amber-300">{t(artifact.candidate_status === "complete" ? "Gemma output is saved in the inactive candidate; Gemma Connect remains separate." : "Gemma vectorization writes only this row into the inactive Gemma candidate.")}</div> : null}
                       {otherBlockers.length ? <div className="mt-1 text-amber-300">{t("Action dependencies")}: {otherBlockers.map(reasonText).join(", ")}</div> : null}
                     </>;
                   })()}
                 </td>
                 <td className="p-2">{artifact.kind === "siglip" || artifact.kind === "clap"
                   ? <div className="flex flex-col gap-1">
-                    <V3Tooltip content={t(artifact.kind === "clap" ? "Vectorizes only the CLAP row from prepared inputs and calls the CLAP model." : "Vectorizes only the SigLIP2 row from prepared inputs and loads the local SigLIP2 model.")}><span className="inline-flex"><Button size="sm" variant="outline" disabled={loading || !qwenWorkset?.candidate_id || !qwenWorkset.prepared_inputs_valid || artifact.missing_dependencies.length > 0 || (artifact.kind === "clap" ? externalJobs.clap === "running" || clapEnabled !== true : externalJobs.siglip === "running" || siglipEnabled !== true)} title={!qwenWorkset?.candidate_id ? t("Run Prepare source files first") : !qwenWorkset.prepared_inputs_valid ? t("Prepared row inputs failed read-back verification; run Prepare") : artifact.missing_dependencies.length ? artifact.missing_dependencies.map(reasonText).join("; ") : artifact.kind === "clap" ? clapEnabled === false ? t("Disabled in Settings") : t("Build only this row from the prepared snapshot; calls the CLAP model.") : siglipEnabled === false ? t("Disabled in Settings") : t("Build only this row from the prepared snapshot; loads local SigLIP2.")} onClick={() => qwenWorkset?.candidate_id && void startExternal(artifact.kind as "clap" | "siglip", String(qwenWorkset.candidate_id))}>{t(buttonLabels[artifact.kind])}</Button></span></V3Tooltip>
+                    <V3Tooltip content={t(artifact.kind === "clap" ? "Vectorizes only the CLAP row from prepared inputs and calls the CLAP model." : "Vectorizes only the SigLIP2 row from prepared inputs and loads the local SigLIP2 model.")}><span className="inline-flex"><Button size="sm" variant="outline" disabled={loading || !qwenWorkset?.candidate_id || !qwenWorkset.prepared_inputs_valid || artifact.missing_dependencies.length > 0 || (artifact.kind === "clap" ? externalJobs.clap === "running" || clapEnabled !== true : externalJobs.siglip === "running" || siglipEnabled !== true)} title={!qwenWorkset?.candidate_id ? t("Run Prepare source files first") : !qwenWorkset.prepared_inputs_valid ? t("Prepared row inputs failed read-back verification; run Prepare") : artifact.missing_dependencies.length ? artifact.missing_dependencies.map(reasonText).join("; ") : artifact.kind === "clap" ? clapEnabled === false ? t("Disabled in Settings") : t("Vectorize only this row from the prepared snapshot; calls the CLAP model.") : siglipEnabled === false ? t("Disabled in Settings") : t("Vectorize only this row from the prepared snapshot; loads local SigLIP2.")} onClick={() => qwenWorkset?.candidate_id && void startExternal(artifact.kind as "clap" | "siglip", String(qwenWorkset.candidate_id))}>{t(buttonLabels[artifact.kind])}</Button></span></V3Tooltip>
                     {(artifact.kind === "clap" ? externalJobs.clap : externalJobs.siglip) === "running" ? <V3Tooltip content={t("Requests stopping this row job; the active artifact is not replaced until the builder's publication step.")}><span className="inline-flex"><Button size="sm" variant="destructive" disabled={loading} onClick={() => void startExternal(artifact.kind as "clap" | "siglip", String(qwenWorkset?.candidate_id ?? ""), true)}>{t("Stop")}</Button></span></V3Tooltip> : null}
                   </div>
                   : (() => {
@@ -475,12 +530,12 @@ export function ManagedRebuildPanel() {
                     const gemmaRow = artifact.kind === "embeddinggemma2_text" || artifact.kind.startsWith("gemma2_");
                     const compositeReady = qwenWorkset?.artifact_builds?.composite === "complete";
                     const finalizedWorkset = qwenWorkset?.status === "ready_to_connect" || qwenWorkset?.status === "active";
-                    const missingRowDependency = ["anchors", "range", "select"].includes(artifact.kind) && !compositeReady ? t("Build Qwen3 text index row first") : "";
+                    const missingRowDependency = ["anchors", "range", "select"].includes(artifact.kind) && !compositeReady ? t("Vectorize Qwen3 text index row first") : "";
                     const blocked = qwenRow && (!qwenWorkset?.candidate_id || finalizedWorkset || !qwenWorkset.prepared_inputs_valid || qwenEnabled !== true || artifact.missing_dependencies.length > 0 || Boolean(missingRowDependency));
-                    const reason = missingRowDependency || artifact.missing_dependencies.map(reasonText).join("; ") || (!qwenWorkset?.candidate_id ? t("Prepare source files first") : !qwenWorkset.prepared_inputs_valid ? t("Prepared row inputs failed read-back verification; run Prepare") : qwenEnabled !== true ? t("Disabled in Settings") : t("Build only this artifact row into the prepared inactive candidate; model inference may run."));
+                    const reason = missingRowDependency || artifact.missing_dependencies.map(reasonText).join("; ") || (!qwenWorkset?.candidate_id ? t("Prepare source files first") : !qwenWorkset.prepared_inputs_valid ? t("Prepared row inputs failed read-back verification; run Prepare") : qwenEnabled !== true ? t("Disabled in Settings") : t("Vectorize only this artifact row into the prepared inactive candidate; model inference may run."));
                     const gemmaReadyInputs = Boolean(qwenWorkset?.candidate_id && qwenWorkset.prepared_inputs_valid && artifact.prepared_inputs.length > 0 && !artifact.missing_dependencies.some((dependency) => dependency.includes("missing") || dependency.includes("failed")));
                     const gemmaBlocked = finalizedWorkset || !gemmaReadyInputs || gemmaEnabled !== true || artifact.missing_dependencies.some((dependency) => dependency.includes("missing") || dependency.includes("failed") || dependency.startsWith("Build "));
-                    return <V3Tooltip content={t(gemmaRow ? "Vectorizes only this Gemma row in the inactive Gemma workset. Uses EmbeddingGemma 2; Qwen outputs are not changed." : "Vectorizes only this row into the inactive Qwen workset. The model may be called; other rows are not built automatically.")}><span className="inline-flex"><Button size="sm" variant="outline" disabled={loading || job.running || (gemmaRow ? gemmaBlocked : blocked)} title={gemmaRow ? (finalizedWorkset ? t("This current-source candidate is finalized; prepare a new workset before rebuilding a row.") : artifact.missing_dependencies.map(reasonText).join("; ") || (!gemmaReadyInputs ? t("Run Prepare source files first") : gemmaEnabled !== true ? t("Disabled in Settings") : t("Build only this Gemma artifact row in the inactive Gemma candidate; local EmbeddingGemma inference runs."))) : reason || t("Action unavailable")} onClick={() => qwenRow ? void start("qwen_component", String(qwenWorkset?.candidate_id), artifact.kind as QwenCandidateArtifactKind) : gemmaRow ? void start("gemma_component", String(qwenWorkset?.candidate_id), artifact.kind as GemmaCandidateArtifactKind) : void start(artifact.kind as RebuildKind)}>{job.running && job.stage === artifact.kind ? <Loader2 className="size-3.5 animate-spin" /> : null}{t(buttonLabels[artifact.kind])}</Button></span></V3Tooltip>;
+                    return <V3Tooltip content={t(gemmaRow ? "Vectorizes only this Gemma row in the inactive Gemma workset. Uses EmbeddingGemma 2; Qwen outputs are not changed." : "Vectorizes only this row into the inactive Qwen workset. The model may be called; other rows are not vectorized automatically.")}><span className="inline-flex"><Button size="sm" variant="outline" disabled={loading || job.running || (gemmaRow ? gemmaBlocked : blocked)} title={gemmaRow ? (finalizedWorkset ? t("This current-source candidate is finalized; prepare a new workset before vectorizing a row.") : artifact.missing_dependencies.map(reasonText).join("; ") || (!gemmaReadyInputs ? t("Run Prepare source files first") : gemmaEnabled !== true ? t("Disabled in Settings") : t("Vectorize only this Gemma artifact row in the inactive Gemma candidate; local EmbeddingGemma inference runs."))) : reason || t("Action unavailable")} onClick={() => qwenRow ? void start("qwen_component", String(qwenWorkset?.candidate_id), artifact.kind as QwenCandidateArtifactKind) : gemmaRow ? void start("gemma_component", String(qwenWorkset?.candidate_id), artifact.kind as GemmaCandidateArtifactKind) : void start(artifact.kind as RebuildKind)}>{job.running && job.stage === artifact.kind ? <Loader2 className="size-3.5 animate-spin" /> : null}{t(buttonLabels[artifact.kind])}</Button></span></V3Tooltip>;
                   })()}</td>
               </tr>
             ))}</tbody>
@@ -489,7 +544,7 @@ export function ManagedRebuildPanel() {
         <div className="overflow-x-auto rounded border border-white/10">
           <table className="w-full min-w-[680px] text-left text-[10px]">
             <thead className="bg-white/5 text-zinc-400"><tr>
-              {columnHeader("Mode / bank", "The mode ID is a stable runtime capability key. It is not a build command.")}
+              {columnHeader("Mode / bank", "The mode ID is a stable runtime capability key. It is not a Prepare or Vectorize action.")}
               {columnHeader("Input", "Input modality consumed by the retrieval mode.")}
               {columnHeader("Encoder", "Model family used for this mode; exact active models are shown in the artifact table above.")}
               {columnHeader("Value policy", "How this mode supplies parameter values after retrieval.")}

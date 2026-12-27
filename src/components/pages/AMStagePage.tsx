@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -12,8 +12,6 @@ import {
   Save,
   ChevronDown,
   Loader2,
-  Pin,
-  PinOff,
   RefreshCw,
   Scissors,
   Square,
@@ -29,6 +27,8 @@ import { modelRoleGlyph } from "@/lib/capability-registry";
 import { useCapabilityEnabled } from "@/hooks/use-capability-registry";
 import { JournalDraftButton } from "@/components/cross-modal/JournalDraftButton";
 import { ParamToTextWorkbench } from "@/components/am-stage/ParamToTextWorkbench";
+import { BriefTextFeatures } from "@/components/am-stage/BriefTextFeatures";
+import { ParameterBankTable } from "@/components/am-stage/ParameterBankTable";
 import { GemmaMultimodalParameterSearch, type GemmaAudioParameter, type GemmaMultimodalParameterSearchHandle } from "@/components/am-stage/GemmaMultimodalParameterSearch";
 import { AmStageMacroRunner } from "@/components/am-stage/AmStageMacroRunner";
 import { AutomationStageHandoff } from "@/components/am-stage/AutomationStageHandoff";
@@ -104,7 +104,7 @@ import { applyBriefArtifact, briefArtifactContractConsistent, briefImportStateFo
 import { isStageApplyAction, restoreMergeImportState, stageArtifactMetadataConsistent, type MergeImportState } from "@/lib/am-stage-automation/merge-stage-metadata";
 import { computeModalityTrust, DEFAULT_MODALITY_TRUST_CONFIG } from "@/lib/modality-trust";
 import { buildAutomationFlowmusicTimelineV2, FLOWMUSIC_TIMELINE_CHARACTER_LIMIT, limitFlowmusicTimelineV2, serializeFlowmusicTimelineV2 } from "@/lib/am-stage-automation/flowmusic-timeline-v2";
-import { getPlaybackTimeSnapshot, setPlaybackTime, subscribePlaybackTime } from "@/lib/am-stage-playback";
+import { getPlaybackTimeSnapshot, setPlaybackTime } from "@/lib/am-stage-playback";
 import { projectPhantomTimelineStageView, type PhantomTimelineStageView, type PhantomTimelineStageWindow } from "@/lib/am-stage-automation/phantom-timeline-stage-view";
 
 type Engine = AudioEngine;
@@ -272,7 +272,6 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
   const updateV3ParameterValue = useRagV3Store((state) => state.updateParameterValue);
   const removeV3Parameter = useRagV3Store((state) => state.removeParameter);
   const [selectedLayers, setSelectedLayers] = useState<string[]>(ACOUSTIC_DOMAIN_LAYERS.map((layer) => layer.id));
-  const [isAxisPinned, setIsAxisPinned] = useState(false);
   const [showGlobalConsensus, setShowGlobalConsensus] = useState(false);
   const [consensusTopK, setConsensusTopK] = useState(64);
   const [consensusCentroidPercent, setConsensusCentroidPercent] = useState(35);
@@ -333,7 +332,7 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
   const [mergeApplyError, setMergeApplyError] = useState("");
   const macroAbortRef = useRef<AbortController | null>(null);
   const updateTextBank = useCallback((index: "qwen3" | "embeddinggemma2", name: string, value: number | string) => {
-    setTextBanks((banks) => ({ ...banks, [index]: banks[index].map((parameter) => parameter.technical_name === name ? { ...parameter, current_value: value, suggested_value: value } : parameter) }));
+    setTextBanks((banks) => ({ ...banks, [index]: banks[index].map((parameter) => parameter.technical_name === name ? { ...parameter, current_value: value, suggested_value: value, selected_value: typeof value === "string" && parameter.select_value_mapping && Object.hasOwn(parameter.select_value_mapping, value) ? parameter.select_value_mapping[value] : value } : parameter) }));
     if (index === "qwen3") {
       const next = markQwenManual(qwenImportStateRef.current, name, value);
       qwenImportStateRef.current = next;
@@ -375,26 +374,13 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [audioDuration, setAudioDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
-  const lastPlaybackSegmentRef = useRef(-1);
-  const lastPlaybackStoreUpdateRef = useRef(0);
   const lastPlaybackUiUpdateRef = useRef(0);
   const handlePlaybackTime = useCallback((time: number) => {
     const now = performance.now();
-    if (now - lastPlaybackStoreUpdateRef.current >= 100) {
-      setPlaybackTime(time);
-      lastPlaybackStoreUpdateRef.current = now;
-    }
-    const points = segmentsRef.current;
-    let activeIndex = -1;
-    for (let index = 0; index < points.length; index += 1) {
-      if (points[index].time <= time) activeIndex = index;
-      else break;
-    }
-    if (activeIndex !== lastPlaybackSegmentRef.current || now - lastPlaybackUiUpdateRef.current >= 400) {
-      lastPlaybackSegmentRef.current = activeIndex;
-      setCurrentTime(time);
-      lastPlaybackUiUpdateRef.current = now;
-    }
+    if (now - lastPlaybackUiUpdateRef.current < 500) return;
+    lastPlaybackUiUpdateRef.current = now;
+    setPlaybackTime(time);
+    setCurrentTime(time);
   }, []);
   const handlePlaybackState = useCallback((playing: boolean) => {
     if (!playing) setCurrentTime(getPlaybackTimeSnapshot());
@@ -424,9 +410,9 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
   const [siglipTopK, setSiglipTopK] = useState(20);
   const [busy, setBusy] = useState<Engine | null>(null);
   const [stoppedEngine, setStoppedEngine] = useState<Engine | null>(null);
-  const [textBankViewMode, setTextBankViewMode] = useState<"compact" | "standard" | "expanded">("standard");
-  const [clapBankViewMode, setClapBankViewMode] = useState<"compact" | "standard" | "expanded">("standard");
-  const [siglipBankViewMode, setSiglipBankViewMode] = useState<"compact" | "standard" | "expanded">("standard");
+  const [textBankViewMode, setTextBankViewMode] = useState<"compact" | "standard" | "expanded" | "table">("standard");
+  const [clapBankViewMode, setClapBankViewMode] = useState<"compact" | "standard" | "expanded" | "table">("standard");
+  const [siglipBankViewMode, setSiglipBankViewMode] = useState<"compact" | "standard" | "expanded" | "table">("standard");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [showClap, setShowClap] = useState(true);
@@ -434,7 +420,7 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
   const [timelineView, setTimelineView] = useState<"modality" | "layer">("modality");
   const [interpolateClap, setInterpolateClap] = useState(true);
   const [interpolateSiglip, setInterpolateSiglip] = useState(true);
-  const [showSpectrogram, setShowSpectrogram] = useState(true);
+  const [showSpectrogram, setShowSpectrogram] = useState(false);
   const [spectrogramScale, setSpectrogramScale] =
     useState<SpectrogramScale>("mel");
   const [spectrogramDetail, setSpectrogramDetail] =
@@ -475,7 +461,7 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
   useEffect(() => {
     for (const [key, setter] of [["text", setTextBankViewMode], ["clap", setClapBankViewMode], ["siglip", setSiglipBankViewMode]] as const) {
       const saved = window.sessionStorage.getItem(`am-stage-${key}-bank-view`);
-      if (saved === "compact" || saved === "standard" || saved === "expanded") setter(saved);
+      if (saved === "compact" || saved === "standard" || saved === "expanded" || saved === "table") setter(saved);
     }
   }, []);
   useEffect(() => {
@@ -652,9 +638,8 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
     }
   };
 
-  const selectFile = useCallback((nextFile: File, options: { preservePin?: boolean } = {}) => {
+  const selectFile = useCallback((nextFile: File) => {
     const replacingAudio = Boolean(audioUrl || file || segmentsRef.current.length);
-    if (!options.preservePin) setIsAxisPinned(true);
     setAudioUrl((previous) => {
       if (previous) URL.revokeObjectURL(previous);
       return URL.createObjectURL(nextFile);
@@ -673,7 +658,6 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
     setAudioReferenceName(nextFile.name);
     setAudioDuration(0);
     setPlaybackTime(0);
-    lastPlaybackSegmentRef.current = -1;
     setAnalysisStart(0);
     setAnalysisEnd(0);
     setGateNeedsResplit(false);
@@ -700,7 +684,7 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
       const response = await fetch(`/api/am-stage/automation/assets/${encodeURIComponent(context.audio.assetId)}`);
       if (!response.ok) throw new Error("The historical run audio asset is unavailable.");
       const audio = new File([await response.blob()], context.audio.name ?? "automation-run-audio", { type: response.headers.get("content-type") ?? "application/octet-stream" });
-      selectFile(audio, { preservePin: true });
+      selectFile(audio);
       const windows = context.segmentWindows ?? [];
       const fragments = context.fragments ?? [];
       const fragmentById = new Map(fragments.map((fragment) => [fragment.id, fragment]));
@@ -734,7 +718,6 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
       if (firstWindow) {
         setPlaybackTime((firstWindow.startSeconds + firstWindow.endSeconds) / 2);
         setCurrentTime((firstWindow.startSeconds + firstWindow.endSeconds) / 2);
-        lastPlaybackSegmentRef.current = 0;
       }
       const range = context.audio.range;
       if (range) {
@@ -767,8 +750,6 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
     setAudioReferenceName(null);
     setAudioDuration(0);
     setPlaybackTime(0);
-    lastPlaybackSegmentRef.current = -1;
-    lastPlaybackStoreUpdateRef.current = 0;
     lastPlaybackUiUpdateRef.current = 0;
     setCurrentTime(0);
     setSeekRequest({ time: 0, token: 0 });
@@ -802,7 +783,6 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
       setSegments(segmentsRef.current);
       setGateNeedsResplit(false);
       setPlaybackTime(uniformPoints[0].time);
-      lastPlaybackSegmentRef.current = 0;
       setCurrentTime(uniformPoints[0].time);
       setStoppedEngine(null);
       setNotice(`${t("Uniform windows prepared")}: ${uniformPoints.length}.`);
@@ -828,7 +808,6 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
       setSegments(segmentsRef.current);
       setGateNeedsResplit(false);
       setPlaybackTime(points[0].time);
-      lastPlaybackSegmentRef.current = 0;
       setCurrentTime(points[0].time);
       setStoppedEngine(null);
       setNotice(`${t(mode === "beat" ? "Beat-aligned windows ready" : "Transient-aligned windows ready")}: ${points.length}. ${t("Previous CLAP/SigLIP results were cleared for the new node list.")}`);
@@ -1309,7 +1288,6 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
 
   const seekToSegment = (segment: SegmentPoint) => {
     setPlaybackTime(segment.time);
-    lastPlaybackSegmentRef.current = segmentsRef.current.reduce((result, item, index) => item.time <= segment.time ? index : result, -1);
     setCurrentTime(segment.time);
     setSeekRequest((current) => ({
       time: segment.time,
@@ -1415,41 +1393,6 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
     if (limited.removedParameters.length) downloadJson(limited.originalData, "priority-timeline-v2-original");
   };
 
-  const exportLegacyTimeline = () => {
-    const audioName = file?.name ?? audioReferenceName;
-    if (!audioName || !segments.length) return;
-    downloadJson({
-      schema_version: "FLOWMUSIC_AUDIO_PARAMETER_TIMELINE_V1",
-      audio: { name: audioName, duration_seconds: audioDuration },
-      sampling: {
-        interval_seconds: segmentInterval,
-        spectrogram_detail: spectrogramDetail,
-        analysis_range_seconds: { start: analysisStart, end: analysisEnd || audioDuration },
-        timestamp_origin: "original audio file start (0 seconds)",
-      },
-      interpolation: {
-        clap: interpolateClap,
-        siglip: interpolateSiglip,
-        cross_engine: false,
-      },
-      points: nodeSegments.map((segment) => ({
-        time_seconds: segment.time,
-        analysis_window: {
-          offset_seconds: segment.offset,
-          duration_seconds: segment.duration,
-        },
-        clap: segment.clap.map((parameter) => ({
-          technical_name: parameter.technical_name,
-          value: parameter.current_value,
-        })),
-        siglip: segment.siglip.map((parameter) => ({
-          technical_name: parameter.technical_name,
-          value: parameter.current_value,
-        })),
-      })),
-    }, "legacy-timeline");
-  };
-
   useEffect(() => {
     const handleStageShortcut = (event: KeyboardEvent) => {
       const root = stageRootRef.current;
@@ -1462,7 +1405,6 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
         KeyS: "siglip2-start",
         KeyT: "siglip2-continue",
         KeyP: "export-priority-timeline",
-        KeyL: "export-legacy-timeline",
         KeyB: "search-a",
         KeyQ: "test-preset",
         KeyV: "voice-append",
@@ -1561,7 +1503,7 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
       setSegmentInterval(data.analysis_settings.segment_interval); setNodeInterval(data.analysis_settings.node_interval); setClapTopK(data.analysis_settings.clap_top_k); setSiglipTopK(data.analysis_settings.siglip_top_k);
       setWindowMode(data.analysis_settings.window_mode ?? "uniform"); setWindowSourceSegments(data.timeline.window_source_segments ?? []);
       setSpectrogramScale(data.analysis_settings.spectrogram_scale as SpectrogramScale); setSpectrogramDetail(data.analysis_settings.spectrogram_detail as SpectrogramDetail); setSpectrogramColor(data.analysis_settings.spectrogram_color as "gray" | "igray" | "roseus"); setSpectrogramRenderer(data.analysis_settings.spectrogram_renderer as SpectrogramRenderer); setSiglipSpectrogramLayout(data.analysis_settings.siglip_spectrogram_layout as SiglipSpectrogramLayout); setShowSpectrogram(data.analysis_settings.show_spectrogram);
-      setSegments(data.timeline.segments); setPlaybackTime(0); lastPlaybackSegmentRef.current = -1; setCurrentTime(0);
+      setSegments(data.timeline.segments); setPlaybackTime(0); setCurrentTime(0);
       setTextBanks({ qwen3: data.banks.text_parameters_qwen3 ?? (data.v3.text_index === "qwen3" ? data.banks.text_parameters : []), embeddinggemma2: data.banks.text_parameters_gemma ?? (data.v3.text_index === "embeddinggemma2" ? data.banks.text_parameters : []) });
       const restoredQwen = restoreQwenMetadataFromSnapshot(data.banks.text_parameters_qwen3 ?? (data.v3.text_index === "qwen3" ? data.banks.text_parameters : []), data.banks.qwen_import);
       qwenImportStateRef.current = restoredQwen; setQwenImportState(restoredQwen);
@@ -1606,10 +1548,9 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
     mergeImportStateRef.current = null; setMergeImportState(null); pendingMergeDeletesRef.current.clear();
     updateBriefImportState(null);
     if (audioUrl) URL.revokeObjectURL(audioUrl);
-    setAudioUrl(null); setFile(null); setAudioAssetId(null); setAudioReferenceName(null); setAudioDuration(0); setPlaybackTime(0); lastPlaybackSegmentRef.current = -1; setCurrentTime(0); setSeekRequest({ time: 0, token: 0 });
-    setIsAxisPinned(false);
+    setAudioUrl(null); setFile(null); setAudioAssetId(null); setAudioReferenceName(null); setAudioDuration(0); setPlaybackTime(0); setCurrentTime(0); setSeekRequest({ time: 0, token: 0 });
     setRegionOffset(0); setRegionDuration(10); setAnalysisStart(0); setAnalysisEnd(0); setGateNeedsResplit(false); setSegmentInterval(2); setNodeInterval(20); setWindowMode("uniform"); setWindowSourceSegments([]); setSegments([]); setClapTopK(20); setSiglipTopK(20);
-    setTextBankViewMode("standard"); setClapBankViewMode("standard"); setSiglipBankViewMode("standard"); setShowClap(true); setShowSiglip(true); setInterpolateClap(true); setInterpolateSiglip(true); setShowSpectrogram(true);
+    setTextBankViewMode("standard"); setClapBankViewMode("standard"); setSiglipBankViewMode("standard"); setShowClap(true); setShowSiglip(true); setInterpolateClap(true); setInterpolateSiglip(true); setShowSpectrogram(false);
     setTextBanks({ qwen3: [], embeddinggemma2: [] }); const emptyQwen = restoreQwenSessionState([]); qwenImportStateRef.current = emptyQwen; setQwenImportState(emptyQwen); setGemmaTextResolved([]); setGemmaAudioAwtd([]); setGemmaAudioResolved([]); setGemmaSpectrogramBank([]); setMacroProfile("full_core"); setRequireGemmaResolution(false); setMacroIncludeStage2(false); setCustomMacroSteps([]); setMacroSourceBank("audio.core");
     setSpectrogramScale("mel"); setSpectrogramDetail("medium"); setSpectrogramColor("roseus"); setSpectrogramRenderer("windowed"); setSiglipSpectrogramLayout("rgb_delta"); setBlendMode(false); setClapWeight(.5); setTrustThreshold(DEFAULT_MODALITY_TRUST_CONFIG.lowTrustThreshold); setTrustFloor(DEFAULT_MODALITY_TRUST_CONFIG.floorWeight); setVocalMatrixMode(false);
     setSelectedLayers(ACOUSTIC_DOMAIN_LAYERS.map((layer) => layer.id)); setShowGlobalConsensus(false); setConsensusTopK(64); setConsensusCentroidPercent(35); setTimelineView("modality"); setBlendPair("text-clap"); setBlendPercent(50); setBlendCurve("linear");
@@ -1682,7 +1623,7 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
     return projectPhantomTimelineStageView(result.data);
   }, [automationViewResult]);
   const selectedPhantomWindow = phantomTimelineView?.windows.find((window) => window.id === phantomWindowSelection?.windowId && automationViewResult?.artifactId === phantomWindowSelection.artifactId) ?? phantomTimelineView?.windows[0] ?? null;
-  const selectPhantomWindow = (id: string) => {
+  const selectPhantomWindow = useCallback((id: string) => {
     setPhantomWindowSelection(automationViewResult ? { artifactId: automationViewResult.artifactId, windowId: id } : null);
     const window = phantomTimelineView?.windows.find((item) => item.id === id);
     if (window) {
@@ -1690,7 +1631,7 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
       setPlaybackTime(time);
       setCurrentTime(time);
     }
-  };
+  }, [automationViewResult, phantomTimelineView]);
   const toPhantomStageParameters = (rows: unknown[] | undefined): ActiveParameter[] => (rows ?? []).flatMap((value) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return [];
     const row = value as Record<string, unknown>;
@@ -1783,7 +1724,6 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
               <Tooltip><TooltipTrigger asChild><Button size="sm" className="h-7 px-2" variant="secondary" onClick={requestNewSession} disabled={Boolean(busy) || windowModeBusy}>{t("New")}</Button></TooltipTrigger><TooltipContent>{t("Сбросить рабочее состояние и начать новый анализ.")}</TooltipContent></Tooltip>
               <Tooltip><TooltipTrigger asChild><Link href="/automation" aria-disabled={!audioAssetId} className={`inline-flex h-7 items-center rounded-md border border-input bg-background px-2 text-xs font-medium ${audioAssetId ? "hover:bg-accent" : "pointer-events-none opacity-50"}`} onClick={(event) => { if (!audioAssetId) { event.preventDefault(); return; } sessionStorage.setItem("am-automation-workbench-inputs", JSON.stringify({ assetId: audioAssetId, audioName: file?.name ?? audioReferenceName, durationSeconds: audioDuration, rangeStart: analysisStart, rangeEnd: analysisEnd || audioDuration, brief: v3Query, textIndex: v3Session.textIndex, topK: v3Session.topK, sources: v3Session.sources, scopes: v3Session.scopes, domainLayers: selectedLayers, vocalMatrixMode, searchMode: v3Session.searchMode, queryB: v3Session.queryB, transitionRatio: v3Session.transitionRatio, instructionContext: toInstructionContext(useRagV3Store.getState().instructionSlots) })); }}>{t("Open Automation")}</Link></TooltipTrigger><TooltipContent>{t("Open Automation with the Work Axis audio, range and current Brief.")}</TooltipContent></Tooltip>
             </div>
-            <Tooltip><TooltipTrigger asChild><Button data-am-stage-action="toggle-work-axis-pin" size="sm" className="h-7 px-2" variant={isAxisPinned ? "secondary" : "outline"} aria-pressed={isAxisPinned} onClick={() => setIsAxisPinned((value) => !value)}>{isAxisPinned ? <Pin className="size-3.5" /> : <PinOff className="size-3.5" />}{isAxisPinned ? t("Pinned") : t("Pin")}</Button></TooltipTrigger><TooltipContent>{isAxisPinned ? t("Unpin work axis") : t("Pin work axis")}</TooltipContent></Tooltip>
             <Button data-am-stage-action="test-preset" size="sm" className="h-7 px-2" variant="outline" onClick={() => void applyTestPreset()} disabled={Boolean(busy) || windowModeBusy}>{t("Проверочный preset")}</Button>
           </div>
         </div>
@@ -1797,10 +1737,10 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
         </nav>
       </header>
 
-      <div className={`flex-1 min-h-0 p-3 ${isAxisPinned ? "overflow-hidden" : "overflow-auto"}`}>
-        <div data-pinned={isAxisPinned ? "true" : "false"} className={`am-stage-main-split flex min-h-0 flex-col ${isAxisPinned ? "h-[calc(100%-2.5rem)]" : "h-auto"}`}>
-          <div id="am-stage-work-axis-panel" className={isAxisPinned ? "min-h-0 flex-[38] overflow-y-auto" : "flex-none overflow-visible"}>
-            <div className={isAxisPinned ? "min-h-0" : "h-auto overflow-visible"}>
+      <div className="flex-1 min-h-0 overflow-auto p-3">
+        <div className="am-stage-main-split flex min-h-0 flex-col">
+          <div id="am-stage-work-axis-panel" className="flex-none overflow-visible">
+            <div className="h-auto overflow-visible">
               <div className="am-stage-axis-column min-w-0 space-y-3 pr-3">
                 <section id="am-stage-media" data-am-stage-layer="L0" data-am-stage-zone="media" className="am-stage-media-column min-w-0 rounded-lg border border-cyan-400/20 bg-black/30 p-2">
                   <div className="min-w-0">
@@ -1811,7 +1751,7 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
                         <input className="hidden" type="file" accept="audio/*" onChange={(event) => { const selected = event.target.files?.[0]; if (selected) selectFile(selected); }} />
                       </label>
                     ) : (
-                      <AudioWaveformEditor instanceId="audio-segments" url={audioUrl} offset={regionOffset} duration={regionDuration} totalDuration={audioDuration} onDuration={handleWaveDuration} onRegion={handleRegion} onFile={selectFile} onTime={handlePlaybackTime} onPlayingChange={handlePlaybackState} seekRequest={seekRequest} loopRegion={false} minimap spectrogram={{ visible: showSpectrogram, scale: spectrogramScale, detail: spectrogramDetail, colorMap: spectrogramColor, renderer: spectrogramRenderer }} />
+                      <AudioWaveformEditor instanceId="audio-segments" url={audioUrl} offset={regionOffset} duration={regionDuration} totalDuration={audioDuration} onDuration={handleWaveDuration} onRegion={handleRegion} onFile={selectFile} onTime={handlePlaybackTime} onPlayingChange={handlePlaybackState} seekRequest={seekRequest} loopRegion={false} fitToWidth spectrogram={{ visible: showSpectrogram, scale: spectrogramScale, detail: spectrogramDetail, colorMap: spectrogramColor, renderer: spectrogramRenderer }} />
                     )}
                     {file ? <div className="mt-2 flex min-w-0 items-center gap-2"><div className="min-w-0 flex-1 truncate text-xs text-zinc-500">{file.name}</div><Button size="sm" variant="outline" className="h-7 shrink-0 px-2" onClick={removeWorkAxisAudio} disabled={Boolean(busy) || windowModeBusy}>{t("Remove audio")}</Button></div> : null}
                   </div>
@@ -1824,14 +1764,15 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
               </div>
             </div>
           </div>
-          <div id="am-stage-analysis-panel" className={isAxisPinned ? "min-h-0 flex-[62] overflow-y-auto" : "flex-none overflow-visible"}>
-            <div className={isAxisPinned ? "min-h-0" : "h-auto overflow-visible"}>
+          <div id="am-stage-analysis-panel" className="flex-none overflow-visible">
+            <div className="h-auto overflow-visible">
         <div className="am-stage-workspace flex w-full min-w-0 flex-col gap-3">
           <section data-am-stage-zone="top-row" className="grid min-w-0 gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
             <section id="am-stage-extract" data-am-stage-layer="L1" className="am-stage-extract-column min-w-0 space-y-3">
               <h2 className="am-stage-module-heading"><span>02</span>{t("Extract")}</h2>
               <BriefLlmAssistant onApply={setV3Query} />
               <SemanticSearch primaryLabel="Brief" secondaryLabel="Transition" collapsible dataScope="am-stage" selectedDomainLayers={selectedLayers} onSearchResults={handleTextSearchResults} onTextIndexChange={selectTextBank} primaryValueOverride={selectedPhantomWindow?.brief} primaryReadOnly={Boolean(selectedPhantomWindow)} />
+              <BriefTextFeatures brief={v3Query} qwenParameters={textBanks.qwen3} gemmaParameters={textBanks.embeddinggemma2} />
               <GemmaMultimodalParameterSearch ref={gemmaSearchRef} audioFile={file} selectedLayers={selectedLayers} selectedRange={{ startSeconds: analysisStart, endSeconds: analysisEnd || audioDuration }} onSettingsChange={updateGemmaAudioSettings} onResults={(parameters, modality) => { if (modality === "audio") setGemmaAudioAwtd(parameters); else setGemmaSpectrogramBank(parameters); }} onViewBank={(modality) => { const details = gemmaBanksDisclosureRef.current; if (details) details.open = true; document.getElementById(modality === "audio" ? "audio-gemma-awtd-bank" : "spectrogram-gemma-bank")?.scrollIntoView({ behavior: "smooth", block: "center" }); }} spectrogramFrame={activeSiglipSegment?.siglipPreview ? { dataUrl: activeSiglipSegment.siglipPreview.dataUrl, offset: activeSiglipSegment.offset } : undefined} />
               <details open={disclosureOpen("analysis-controls")} onToggle={(event) => setDisclosureOpen("analysis-controls", event.currentTarget.open)} data-am-stage-disclosure="analysis-controls" className="rounded-lg border border-white/10 bg-black/30 p-3">
             <summary className="flex list-none cursor-pointer items-center gap-2 font-mono text-xs uppercase tracking-wider text-zinc-300 [&::-webkit-details-marker]:hidden"><AMIcon name="settings" size="sm" bright />Analysis controls · sampling, time gate, CLAP / SigLIP2, Continue<ChevronDown className="am-stage-disclosure-chevron size-3.5" /></summary>
@@ -2192,7 +2133,6 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
               <div className="grid gap-1.5 sm:grid-cols-2">
                 <Button data-am-stage-action="export-priority-timeline" title="Экспортировать V2 с лимитом 32 000 Unicode code points, включая выбранные банки Gemma audio и text." variant="outline" disabled={!segments.some((segment) => segment.clap.length || segment.siglip.length) && !gemmaAudioAwtd.length && !gemmaAudioResolved.length && !textBanks.qwen3.length && !textBanks.embeddinggemma2.length && !gemmaTextResolved.length} onClick={exportTimeline}><Download className="size-4" />Экспорт Priority Timeline V2</Button>
                 <Button data-am-stage-action="export-priority-timeline-v1-human" title="Сохранить прежний формат FLOWMUSIC_PRIORITY_TIMELINE_V1 без изменений." variant="outline" disabled={!segments.some((segment) => segment.clap.length || segment.siglip.length) && !serverStage2Results.length} onClick={exportHumanReadableTimelineV1}><Download className="size-4" />Human-Readable FLOWMUSIC_PRIORITY_TIMELINE_V1</Button>
-                <Button data-am-stage-action="export-legacy-timeline" title="Скачать совместимый legacy-формат временной шкалы." variant="ghost" disabled={!segments.some((segment) => segment.clap.length || segment.siglip.length)} onClick={exportLegacyTimeline}><Download className="size-4" />Экспорт legacy timeline</Button>
                 <JournalDraftButton modality="audio" engine="clap" actionLabel="Сохранить CLAP в Journal" parameters={clapFrame} model={{ id: "laion/clap-htsat-fused" }} settings={{ interval_seconds: segmentInterval, timeline_points: segments.length }} asset={file} label={`Segmented CLAP · ${file?.name ?? "track"}`} />
                 <JournalDraftButton modality="audio" engine="siglip2" actionLabel="Сохранить SigLIP2 в Journal" parameters={siglipFrame} model={{ id: "google/siglip2-base-patch16-224" }} settings={{ interval_seconds: segmentInterval, timeline_points: segments.length, spectrogram_detail: spectrogramDetail }} asset={file} label={`Segmented SigLIP2 · ${file?.name ?? "track"}`} />
               </div>
@@ -2235,18 +2175,17 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
                   const checked = selectedLayers.includes(layer.id);
                   const count = layerCounts.get(layer.id)?.size ?? 0;
                   const countsAvailable = v3Parameters.length > 0 || segments.some((segment) => segment.clap.length > 0 || segment.siglip.length > 0);
-                  return <label key={layer.id} data-am-stage-layer={layer.id} data-active={checked ? "true" : "false"} title={`${t(layer.label)} · ${count} ${t("параметров")}`} className={`flex min-h-8 cursor-pointer items-center gap-1.5 rounded border px-1.5 py-0.5 text-[10px] transition-all ${checked ? "shadow-[inset_2px_0_0_var(--layer-accent)]" : "grayscale"}`} style={{ "--layer-accent": layer.color, borderColor: checked ? `${layer.color}9a` : "rgba(113,113,122,.35)", color: checked ? layer.color : "#71717a", backgroundColor: checked ? `color-mix(in srgb, ${layer.color} 11%, transparent)` : "rgba(39,39,42,.35)" } as React.CSSProperties}><input className="peer sr-only" data-am-stage-action={`toggle-layer-${layer.id.toLowerCase()}`} type="checkbox" checked={checked} onChange={() => setSelectedLayers((current) => checked ? current.filter((id) => id !== layer.id) : [...current, layer.id])} /><AMIcon name={layer.icon} size="sm" className={`h-5 w-5 ${checked ? "opacity-100" : "opacity-55"}`} /><span>{t(layer.label)}</span><span className={`ml-auto tabular-nums ${checked ? "text-foreground/70" : "text-muted-foreground"}`}>{countsAvailable ? count : "—"}</span></label>;
+                  return <div key={layer.id} className="relative pl-10" style={{ "--layer-icon-color": checked ? layer.color : "#71717a" } as React.CSSProperties}><AMIcon name={layer.icon} size="sm" className={`am-stage-layer-icon pointer-events-none absolute left-2.5 top-1/2 h-5 w-5 -translate-y-1/2 ${checked ? "opacity-100" : "opacity-55"}`} /><label data-am-stage-layer={layer.id} data-active={checked ? "true" : "false"} title={`${t(layer.label)} · ${count} ${t("параметров")}`} className={`flex min-h-8 cursor-pointer items-center gap-1.5 rounded border px-1.5 py-0.5 text-[10px] transition-all ${checked ? "shadow-[inset_2px_0_0_var(--layer-accent)]" : "grayscale"}`} style={{ "--layer-accent": layer.color, borderColor: checked ? `${layer.color}9a` : "rgba(113,113,122,.35)", color: checked ? layer.color : "#71717a", backgroundColor: checked ? `color-mix(in srgb, ${layer.color} 11%, transparent)` : "rgba(39,39,42,.35)" } as React.CSSProperties}><input className="peer sr-only" data-am-stage-action={`toggle-layer-${layer.id.toLowerCase()}`} type="checkbox" checked={checked} onChange={() => setSelectedLayers((current) => checked ? current.filter((id) => id !== layer.id) : [...current, layer.id])} /><span>{t(layer.label)}</span><span className={`ml-auto tabular-nums ${countsAvailable ? "text-[1.6em] leading-[1em] font-bold" : "text-[10px] leading-none font-normal"} ${checked ? "text-foreground/70" : "text-muted-foreground"}`}>{countsAvailable ? count : "—"}</span></label></div>;
                 })}
               </div>
               <section data-am-stage-zone="stage-2-postprocess" className="mt-2 space-y-2 rounded border p-2" style={{ borderColor: `${GLOBAL_CONSENSUS_LAYER.color}70` }} aria-label={t("Client Stage-2 smoothing")}>
-                <label title={t("Enables client smoothing of already retrieved parameters; it does not run a new retrieval.")} className="flex cursor-pointer items-center gap-2 text-[10px] font-medium" style={{ color: GLOBAL_CONSENSUS_LAYER.color }}><input data-am-stage-action="toggle-consensus-visibility" type="checkbox" checked={showGlobalConsensus} onChange={(event) => setShowGlobalConsensus(event.target.checked)} /><AMIcon name="layerVector" size="sm" />{t("Client smooth · Stage-2")}</label>
-                <div className="flex justify-end"><V3InfoTip content="Клиентски сглаживает параметры из текущего результата и CLAP/SigLIP кадров. Новые параметры из индекса не добавляются." /></div>
+                <label title={t("Enables client smoothing of already retrieved parameters; it does not run a new retrieval.")} className="flex min-h-8 cursor-pointer items-center gap-2 border-t border-white/10 pt-2 text-[11px] font-medium" style={{ color: GLOBAL_CONSENSUS_LAYER.color }}><input className="size-4 shrink-0 accent-cyan-400" data-am-stage-action="toggle-consensus-visibility" type="checkbox" checked={showGlobalConsensus} onChange={(event) => setShowGlobalConsensus(event.target.checked)} /><span>{t("Client smooth · Stage-2")}</span><span className="ml-auto"><V3InfoTip content="Клиентски сглаживает параметры из текущего результата и CLAP/SigLIP кадров. Новые параметры из индекса не добавляются." /></span></label>
                 {showGlobalConsensus ? <><div className="flex items-center justify-between text-[9px]"><span>Query {100 - consensusCentroidPercent}%</span><span>Centroid {consensusCentroidPercent}%</span></div><input aria-label="Consensus centroid weight" className="w-full accent-violet-400" type="range" min="0" max="100" value={consensusCentroidPercent} onChange={(event) => setConsensusCentroidPercent(Number(event.target.value))} /><label className="flex items-center justify-between gap-2 text-[9px]">Centroid pool k<input aria-label="Consensus centroid top k" className="w-16 rounded border border-white/15 bg-black/50 px-1.5 py-1 text-right" type="number" min="1" max="500" value={consensusTopK} onChange={(event) => setConsensusTopK(Math.max(1, Math.min(500, Number(event.target.value) || 1)))} /></label></> : null}
               </section>
               <section data-am-stage-zone="stage-2-server-retrieval" className="mt-2 space-y-2 rounded border border-violet-400/30 p-2" aria-label={t("Server Stage-2 retrieval")}>
                 <div className="flex items-center justify-between gap-2"><div className="flex items-center gap-1"><h3 className="font-mono text-[9px] font-semibold uppercase tracking-wider text-violet-200">{t("Server Stage-2 retrieval")}</h3><V3InfoTip content={t("Builds a weighted centroid from Stage-1 text vectors, then searches the same index while excluding every Stage-1 name.")} /></div><Badge variant="outline">{t("Second vector search")}</Badge></div>
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-                  <label className="text-[9px] text-zinc-400">{t("Top-K2")}<input aria-label={t("Top-K2")} className="mt-1 h-8 w-full rounded border border-white/15 bg-black/50 px-2 text-right text-xs" type="number" min={1} max={30} value={serverStage2TopK} onChange={(event) => setServerStage2TopK(Math.max(1, Math.min(30, Number(event.target.value) || 1)))} /></label>
+                  <label className="text-[9px] text-zinc-400">{t("Top-K2")}<input aria-label={t("Top-K2")} className="mt-1 h-8 w-full rounded border border-white/15 bg-black/50 px-2 text-right text-xs" type="number" min={1} max={100} value={serverStage2TopK} onChange={(event) => setServerStage2TopK(Math.max(1, Math.min(100, Number(event.target.value) || 1)))} /></label>
                   <Button data-am-stage-action="run-server-stage2-retrieval" size="sm" variant="outline" disabled={!stage1SeedParameters.length || serverStage2Busy} onClick={() => void runServerStage2()}>{serverStage2Busy ? <Loader2 className="size-3.5 animate-spin" /> : <AMIcon name="layerVector" size="sm" />}{serverStage2Busy ? t("Searching…") : t("Run retrieval")}</Button>
                 </div>
                 <div className="text-[9px] text-zinc-500">{t("Text index")}: {v3Session.textIndex === "embeddinggemma2" ? "EmbeddingGemma 2" : "Qwen3"} · {t("Stage-1 seeds")}: {stage1SeedParameters.length}</div>
@@ -2263,10 +2202,10 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
             </aside>
           <details open data-am-stage-zone="timeline-chart" className="min-w-0 rounded-lg border border-white/10 bg-black/30 p-2">
             <summary className="mb-1 flex cursor-pointer list-none items-center justify-between gap-2 text-xs text-zinc-400 [&::-webkit-details-marker]:hidden">
-              <span>Parameter Timeline · <PlaybackTimeText /><V3InfoTip content={t("Нажмите точку для перемотки")} /></span><ChevronDown className="am-stage-disclosure-chevron size-3.5" />
+              <span>{t("Parameter timeline graph")}</span><ChevronDown className="am-stage-disclosure-chevron size-3.5" />
             </summary>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1"><h3 className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">Parameter timeline</h3><V3InfoTip content={t("Up to {limit} highest-movement series per layer; {clap} = CLAP, {siglip} = SigLIP2, {awtd} = Gemma audio AWTD, {values} = Gemma values, T = text brief. GLOBAL_CONSENSUS is excluded.").replace("{limit}", String(LAYER_TIMELINE_SERIES_LIMIT)).replace("{clap}", modelRoleGlyph(modelAliases, "clap")).replace("{siglip}", modelRoleGlyph(modelAliases, "siglip2")).replace("{awtd}", modelRoleGlyph(modelAliases, "multimodalEmbedding", "A")).replace("{values}", modelRoleGlyph(modelAliases, "multimodalEmbedding", "V"))} /></div>
+              <div className="flex items-center gap-1"><h3 className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">{t("Parameter timeline graph")}</h3><V3InfoTip content={t("Up to {limit} highest-movement series per layer; {clap} = CLAP, {siglip} = SigLIP2, {awtd} = Gemma audio AWTD, {values} = Gemma values, T = text brief. GLOBAL_CONSENSUS is excluded.").replace("{limit}", String(LAYER_TIMELINE_SERIES_LIMIT)).replace("{clap}", modelRoleGlyph(modelAliases, "clap")).replace("{siglip}", modelRoleGlyph(modelAliases, "siglip2")).replace("{awtd}", modelRoleGlyph(modelAliases, "multimodalEmbedding", "A")).replace("{values}", modelRoleGlyph(modelAliases, "multimodalEmbedding", "V"))} /></div>
               <div className="flex gap-1 text-xs" role="group" aria-label="Timeline view">
                 {([ ["modality", "By modality"], ["layer", "By layer"] ] as const).map(([view, label]) => (
                   <button key={view} data-am-stage-action={`timeline-view-${view}`} type="button" onClick={() => setTimelineView(view)} aria-pressed={timelineView === view} className={`rounded border px-2 py-1 ${timelineView === view ? "border-violet-400 bg-violet-950/40 text-violet-200" : "border-white/15 text-zinc-400 hover:text-white"}`}>{label}</button>
@@ -2306,10 +2245,10 @@ export function AMStagePage({ active = true }: { active?: boolean } = {}) {
             <ParameterBank dataScope="am-stage" title="SigLIP2 Spectrogram Parameters" icon="morpho" bankId="siglip2" accent="fuchsia" parameters={visibleSiglip} viewMode={siglipBankViewMode} titleOrder={titleOrder} onViewModeChange={setSiglipBankViewMode} useDomainLayerColors onChange={(name, value) => updateValue("siglip", name, value)} onRemove={(name) => removeValue("siglip", name)} />
           </section>
           <section className="am-stage-text-bank-column grid min-w-0 gap-2 xl:grid-cols-2" data-am-stage-layer="L3">
-            {phantomTimelineView ? <HistoricalParameterBank open title={`Qwen3 · Text parameters · Phantom window · ${phantomQwenParameters.length}`} parameters={phantomQwenParameters} /> : <ParameterBank dataScope="am-stage" title={`Qwen3 · Text parameters · ${textBanks.qwen3.length}`} icon="search" bankId="qwen3" accent="cyan" parameters={textBanks.qwen3} viewMode={textBankViewMode} titleOrder={titleOrder} onViewModeChange={setTextBankViewMode} useDomainLayerColors allowRemove onChange={(name, value) => updateTextBank("qwen3", name, value)} onRemove={(name) => removeTextBankParameter("qwen3", name)} />}
+            {phantomTimelineView ? <HistoricalParameterBank open title={`Qwen3 · Text parameters · Phantom window · ${phantomQwenParameters.length}`} parameters={phantomQwenParameters} /> : <ParameterBank dataScope="am-stage" title={`Qwen3 · Text parameters · ${textBanks.qwen3.length}`} icon="search" bankId="qwen3" accent="cyan" parameters={textBanks.qwen3} viewMode={textBankViewMode} titleOrder={titleOrder} onViewModeChange={setTextBankViewMode} useDomainLayerColors onChange={(name, value) => updateTextBank("qwen3", name, value)} onRemove={(name) => removeTextBankParameter("qwen3", name)} />}
             {phantomTimelineView ? <HistoricalParameterBank open title={`EmbeddingGemma · Text parameters · Phantom window · ${phantomGemmaTextParameters.length}`} parameters={phantomGemmaTextParameters} /> : <ParameterBank dataScope="am-stage" title={`EmbeddingGemma 2 · Text parameters · ${textBanks.embeddinggemma2.length}`} icon="search" bankId="gemma" accent="fuchsia" parameters={textBanks.embeddinggemma2} viewMode={textBankViewMode} titleOrder={titleOrder} onViewModeChange={setTextBankViewMode} useDomainLayerColors onChange={(name, value) => updateTextBank("embeddinggemma2", name, value)} onRemove={(name) => removeTextBankParameter("embeddinggemma2", name)} />}
           </section>
-          <details ref={gemmaBanksDisclosureRef} data-am-stage-disclosure="gemma-resolved-banks" className="min-w-0 rounded-lg border border-violet-400/20 bg-black/25 p-2">
+          <details ref={gemmaBanksDisclosureRef} data-am-stage-disclosure="gemma-resolved-banks" className="min-w-0 rounded-lg border border-violet-400/20 bg-black/25 p-2 xl:col-span-2">
             <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-violet-200 [&::-webkit-details-marker]:hidden">Gemma value-pass banks · text {gemmaTextResolved.length} · audio AWTD {gemmaAudioAwtd.length} / resolved {gemmaAudioResolved.length}<ChevronDown className="am-stage-disclosure-chevron ml-auto size-3.5" /></summary>
             <div className="mt-2 grid min-w-0 gap-2">
               <div className="min-w-0 space-y-1"><Button size="sm" variant="outline" className="h-7 w-full" disabled={gemmaResolvedEnabled !== true || !textBanks.embeddinggemma2.length || macroRunning} title={gemmaResolvedEnabled === false ? t("Disabled in Settings") : undefined} onClick={() => void promoteGemmaText()}>{t("Resolve Gemma text values")}</Button><ParameterBank dataScope="am-stage" title={`text.gemma.resolved · ${gemmaTextResolved.length}`} icon="search" bankId="gemma-text-resolved" accent="cyan" parameters={gemmaTextResolved} viewMode={textBankViewMode} titleOrder={titleOrder} onViewModeChange={setTextBankViewMode} useDomainLayerColors onChange={(name, value) => setGemmaTextResolved((parameters) => parameters.map((item) => item.technical_name === name ? { ...item, current_value: value, suggested_value: value } : item))} onRemove={(name) => setGemmaTextResolved((parameters) => parameters.filter((item) => item.technical_name !== name))} /></div>
@@ -2364,7 +2303,6 @@ function ParameterBank({
   titleOrder,
   useDomainLayerColors = false,
   dataScope,
-  allowRemove = false,
 }: {
   title: string;
   icon: "clap" | "morpho" | "search";
@@ -2373,13 +2311,13 @@ function ParameterBank({
   parameters: ActiveParameter[];
   onChange: (name: string, value: number | string) => void;
   onRemove: (name: string) => void;
-  viewMode: "compact" | "standard" | "expanded";
+  viewMode: "compact" | "standard" | "expanded" | "table";
   titleOrder: "en-ru" | "ru-en";
-  onViewModeChange: (mode: "compact" | "standard" | "expanded") => void;
+  onViewModeChange: (mode: "compact" | "standard" | "expanded" | "table") => void;
   useDomainLayerColors?: boolean;
   dataScope?: "am-stage";
-  allowRemove?: boolean;
 }) {
+  const t = useUiText();
   return (
     <details open data-am-stage-disclosure={dataScope ? `bank-${bankId}` : undefined} className={`min-w-0 rounded-lg border bg-black/30 ${dataScope ? "p-2" : "p-3"} ${accent === "cyan" ? "border-cyan-400/25" : "border-fuchsia-400/25"}`}>
       <summary className={`flex cursor-pointer list-none flex-wrap items-center justify-between ${dataScope ? "mb-1.5 gap-1.5" : "mb-2 gap-2"}`}>
@@ -2389,28 +2327,27 @@ function ParameterBank({
           <ChevronDown className="am-stage-disclosure-chevron size-3.5" />
         </h2>
         <div className="flex items-center gap-2">
-          <div className="flex rounded border border-white/10 p-0.5" role="group" aria-label={`${title} view mode`}>
-            {([["compact", "Compact"], ["standard", "Standard"], ["expanded", "Expanded"]] as const).map(([mode, label]) => <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onViewModeChange(mode); }} className={`rounded px-1.5 py-1 text-[9px] ${viewMode === mode ? "bg-white/10 text-white" : "text-zinc-500 hover:text-zinc-200"}`}>{label}</button>)}
+          <div className="am-stage-bank-view-mode flex rounded border border-white/10 p-0.5" role="group" aria-label={`${title} view mode`}>
+            {([["compact", "Compact"], ["standard", "Standard"], ["expanded", "Expanded"], ["table", "Table"]] as const).map(([mode, label]) => <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onViewModeChange(mode); }} className={`rounded px-1.5 py-1 text-[9px] ${viewMode === mode ? "bg-cyan-500/25 text-cyan-100 ring-1 ring-cyan-400/50" : "text-zinc-400 hover:bg-white/10 hover:text-white"}`}>{t(label)}</button>)}
           </div>
           <Badge variant="outline">{parameters.length}</Badge>
         </div>
       </summary>
-      <VirtualizedParamList
+      {viewMode === "table" ? <ParameterBankTable parameters={parameters} titleOrder={titleOrder} /> : <VirtualizedParamList
         parameters={parameters}
         className="min-h-0 flex-1"
         displayMode={viewMode === "expanded" ? "detail" : viewMode}
         titleOrder={titleOrder}
         useDomainLayerColors={useDomainLayerColors}
         dataScope={dataScope}
-        allowRemove={allowRemove}
         onChange={onChange}
         onRemove={onRemove}
-      />
+      />}
     </details>
   );
 }
 
-function ParameterTimelineGraph({
+const ParameterTimelineGraph = memo(function ParameterTimelineGraph({
   segments,
   textParameters,
   selectedLayers,
@@ -2435,7 +2372,6 @@ function ParameterTimelineGraph({
 }) {
   const t = useUiText();
   const aliases = useModelAliases();
-  const currentTime = useSyncExternalStore(subscribePlaybackTime, getPlaybackTimeSnapshot, getPlaybackTimeSnapshot);
   const sourceMarks = {
     clap: modelRoleGlyph(aliases, "clap"),
     siglip: modelRoleGlyph(aliases, "siglip2"),
@@ -2518,7 +2454,6 @@ function ParameterTimelineGraph({
               const y = 66 - Math.max(0, Math.min(1, (item.values[0].value - item.values[0].min) / Math.max(1e-9, item.values[0].max - item.values[0].min))) * 58;
               return <g key={item.key}><polyline points={points} fill="none" stroke={lane.color} strokeWidth="1.6" opacity={opacity} />{item.values.length === 1 ? <circle cx={(item.values[0].time / duration) * 1000} cy={y} r="2.5" fill={lane.color} /> : null}</g>;
             })}
-            <line x1={(currentTime / duration) * 1000} x2={(currentTime / duration) * 1000} y1="0" y2="72" stroke="white" strokeWidth="1.5" />
           </svg>
           <div className="flex max-h-8 flex-wrap gap-x-2 overflow-auto text-[8px] text-zinc-500">{lane.series.map((item) => <span key={item.key}><b className="text-zinc-300">{sourceMarks[item.source] ?? "T"}</b> · {item.label}</span>)}</div>
         </section>
@@ -2570,14 +2505,6 @@ function ParameterTimelineGraph({
             />
           );
         })}
-        <line
-          x1={(currentTime / duration) * 1000}
-          x2={(currentTime / duration) * 1000}
-          y1="0"
-          y2="220"
-          stroke="white"
-          strokeWidth="2"
-        />
       </svg>
       <div className="mt-2 flex max-h-20 flex-wrap gap-x-3 gap-y-1 overflow-auto text-[9px] text-zinc-400">
         {series.map((item, index) => (
@@ -2592,7 +2519,7 @@ function ParameterTimelineGraph({
       </div>
     </div></>
   );
-}
+});
 
 function PhantomParameterTimeline({ view, selectedWindowId, onSelectWindow }: { view: PhantomTimelineStageView; selectedWindowId?: string; onSelectWindow: (id: string) => void }) {
   const series = useMemo(() => {
@@ -2625,9 +2552,4 @@ function PhantomParameterTimeline({ view, selectedWindowId, onSelectWindow }: { 
     </svg>
     <div className="flex flex-wrap gap-x-3 gap-y-1 text-[9px] text-muted-foreground"><span>{view.windows.length} окон · Qwen {view.windows.reduce((sum, item) => sum + item.qwen.length, 0)} строк · EmbeddingGemma {view.windows.reduce((sum, item) => sum + item.gemmaText.length, 0)} строк</span>{series.slice(0, 6).map((item) => <span key={item.key} style={{ color: item.color }}>● {item.label}</span>)}</div>
   </section>;
-}
-
-function PlaybackTimeText() {
-  const currentTime = useSyncExternalStore(subscribePlaybackTime, getPlaybackTimeSnapshot, getPlaybackTimeSnapshot);
-  return <>{formatTime(currentTime)}</>;
 }

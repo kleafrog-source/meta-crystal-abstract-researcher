@@ -67,7 +67,7 @@ describe("Automation route data bindings", () => {
     const limiter = scenario.stages[3]!;
     expect(reconstruct.inputBindings).toContainEqual({ name: "windowBriefs", from: `stage:${preparedBriefs.stageId}`, port: "result" });
     expect(exporter.inputBindings).toContainEqual({ name: "sources", from: `stage:${limiter.stageId}`, port: "result" });
-    expect(limiter.settings.effective.maxCodePoints).toBe(32000);
+    expect(limiter.settings.effective.maxCodePoints).toBe(20000);
     expect(scenario.acceptedInputs).toEqual(["brief_only"]);
     expect(scenario.resultDestinations).toContain("tri-modal-stage");
   });

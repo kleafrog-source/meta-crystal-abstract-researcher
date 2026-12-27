@@ -1,97 +1,7 @@
 # V3 technical names · part 8
 
-Generated: 2026-11-11T10:06:29.679Z
+Generated: 2026-12-24T20:37:43.542Z
 
-## physical_modeling / physical_modeling_string
-
-- nine_string_torsional_rigidity_modulus_string9
-## physical_modeling / physical_modeling_vinyl
-
-- vinyl_surface_static_charge_discharge_rate
-## physical_modeling / physical_modeling_vocal
-
-- vocal_epiglottic_constriction_formant_shift_hz
-- vocal_formant_f1_bandwidth_glottal_coupling_ratio
-- vocal_formant_pitch_decoupling_ratio
-- vocal_glottal_constriction_stiffness_index
-- vocal_subglottal_wall_compliance_factor
-## physical_modeling / pick_attack
-
-- nine_string_pick_attack_metallic_click_db
-## physical_modeling / pick_release
-
-- nine_string_pick_release_snag_transient_db
-## physical_modeling / pickup_crosstalk
-
-- nine_string_pickup_inter_string_crosstalk_db
-## physical_modeling / pickup_flux_density_saturation
-
-- nine_string_pickup_flux_density_saturation_tesla
-## physical_modeling / pickup_resonant_peak_q
-
-- high_gain_pickup_resonant_peak_q
-## physical_modeling / pneumatic_transient
-
-- pneumatic_piston_actuation_transient_spike_db
-## physical_modeling / power_tube
-
-- power_tube_grid_leak_bias_excursion_volts
-## physical_modeling / quantum_field_effects
-
-- dirac_spinor_chiral_magnetic_effect_phase_shift
-## physical_modeling / quantum_field_theory
-
-- fermion_field_dirac_spinor_kinetic_energy_scale
-- fermion_mass_field_coupling_factor_psi
-## physical_modeling / quantum_spin_balance
-
-- quantum_spin_up_down_ratio_balance
-## physical_modeling / reed_rest_offset
-
-- acoustic_reed_rest_position_offset
-## physical_modeling / resistance_control
-
-- resistance_coefficient
-- resistance_coefficient_ratio
-## physical_modeling / resonance_and_drones
-
-- double_harmonic_semitone_drone_resonance_gain_db
-## physical_modeling / resonance_control
-
-- drum_shell_resonance_damping
-## physical_modeling / resonance_decay
-
-- sympathetic_resonance_decay_jawari_scale
-## physical_modeling / resonance_threshold
-
-- sympathetic_resonance_threshold_ratio
-## physical_modeling / resonance_tuning
-
-- physical_model_b_resonance_frequency_offset
-## physical_modeling / resonator_excitation
-
-- physical_resonator_excitation_position
-## physical_modeling / s3_sphere_traversal
-
-- s3_sphere_traversal_phase_rotation
-## physical_modeling / scalar_field_effects
-
-- eqgft_scalar_field_kinetic_energy_density
-## physical_modeling / scalar_quartic
-
-- eqgft_scalar_field_potential_quartic_coupling_lambda
-## physical_modeling / shockwave_attenuation
-
-- infrasonic_shockwave_attenuation_db_per_m
-## physical_modeling / shockwave_compression
-
-- infrasonic_shockwave_compression_ratio
-## physical_modeling / shockwave_refraction_angle
-
-- infrasonic_shockwave_refraction_angle_deg
-## physical_modeling / shockwave_refraction_index
-
-- infrasonic_shockwave_refraction_index_ratio
 ## physical_modeling / shockwave_wavefront_curvature
 
 - infrasonic_shockwave_wavefront_curvature_radius_m
@@ -274,7 +184,6 @@ Generated: 2026-11-11T10:06:29.679Z
 - psychoacoustic_loudness_bark_band_snr_decay_q_factor
 - psychoacoustic_loudness_bark_band_snr_decay_q_factor_boost_db
 - psychoacoustic_loudness_bark_band_snr_decay_smoothing_ms
-- psychoacoustic_loudness_bark_band_snr_decay_smoothing_q_boost
 - psychoacoustic_loudness_bark_band_snr_decay_smoothing_q_boost_db
 - psychoacoustic_loudness_bark_band_snr_decay_smoothing_q_boost_db_absolute
 - psychoacoustic_loudness_bark_band_snr_decay_smoothing_q_boost_db_final
@@ -540,9 +449,6 @@ Generated: 2026-11-11T10:06:29.679Z
 ## psychoacoustics / psychoacoustic_descent
 
 - shepard_tone_psychoacoustic_descent_rate
-## psychoacoustics / psychoacoustic_metrics
-
-- perceived_sharpness_din_45692_sone
 ## psychoacoustics / psychoacoustics_beta_band
 
 - beta_band_binaural_entrainment_frequency_hz
@@ -978,3 +884,46 @@ Generated: 2026-11-11T10:06:29.679Z
 ## rhythm_and_structure / generative_ornamentation
 
 - oriental_scale_ornamentation_trill_density_hz
+## rhythm_and_structure / generative_rhythm
+
+- rhythmic_accent_probability_ratio
+- rhythmic_pattern_ghost_note_probability_ratio
+- rhythmic_pattern_ghost_note_velocity_ratio
+- rhythmic_pattern_syncopation_accent_boost_db
+- rhythmic_pattern_syncopation_density_index
+- rhythmic_pattern_syncopation_groove_humanize_amount_percent
+- rhythmic_pattern_syncopation_groove_humanize_curve
+- rhythmic_pattern_syncopation_groove_humanize_decay_ms
+- rhythmic_pattern_syncopation_groove_humanize_distribution
+- rhythmic_pattern_syncopation_groove_humanize_fade_in_ms
+- rhythmic_pattern_syncopation_groove_humanize_lfo_depth
+- rhythmic_pattern_syncopation_groove_humanize_lfo_depth_mode
+- rhythmic_pattern_syncopation_groove_humanize_lfo_depth_ratio
+- rhythmic_pattern_syncopation_groove_humanize_lfo_phase_deg
+- rhythmic_pattern_syncopation_groove_humanize_lfo_phase_mode
+- rhythmic_pattern_syncopation_groove_humanize_lfo_phase_offset_deg_value
+- rhythmic_pattern_syncopation_groove_humanize_lfo_phase_offset_ratio
+- rhythmic_pattern_syncopation_groove_humanize_lfo_phase_ratio
+- rhythmic_pattern_syncopation_groove_humanize_lfo_rate_hz
+- rhythmic_pattern_syncopation_groove_humanize_lfo_waveform
+- rhythmic_pattern_syncopation_groove_humanize_phase_offset_deg
+- rhythmic_pattern_syncopation_groove_humanize_ratio
+- rhythmic_pattern_syncopation_groove_humanize_seed
+- rhythmic_pattern_syncopation_groove_shift_ms
+- rhythmic_pattern_syncopation_humanize_bounds_ms
+- rhythmic_pattern_syncopation_humanize_jitter_ms
+- rhythmic_pattern_syncopation_humanize_pivot_step
+- rhythmic_pattern_syncopation_shift_steps
+- rhythmic_pattern_syncopation_weight_decay_ratio
+- rhythmic_syncopation_weight_index
+## rhythm_and_structure / grid_tempo
+
+- rhythmic_grid_bpm
+## rhythm_and_structure / groove_pattern
+
+- groove_pattern_emphasis_shift
+- groove_pattern_randomization_amount
+- groove_swing_quantization
+## rhythm_and_structure / groove_quantization
+
+- drum_machine_swing_groove_percentage

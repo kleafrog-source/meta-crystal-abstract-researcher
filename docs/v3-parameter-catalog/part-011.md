@@ -1,88 +1,7 @@
 # V3 technical names · part 11
 
-Generated: 2026-11-11T10:06:29.679Z
+Generated: 2026-12-24T20:37:43.542Z
 
-## spectral_processing / filter_keytracking
-
-- filter_cutoff_keytracking_center_note
-- filter_keytracking_amount
-## spectral_processing / filter_modulation
-
-- filter_cutoff_audio_rate_modulation
-- filter_cutoff_lfo_modulation_polarity
-- filter_cutoff_lfo_sync_mode
-- filter_cutoff_modulation_rate
-- filter_cutoff_modulation_waveform
-## spectral_processing / filter_morph
-
-- filter_morph_type_blend
-## spectral_processing / filter_notch
-
-- morphing_filter_anti_resonance_notch_depth_db
-## spectral_processing / filter_q
-
-- spectral_centroid_tracking_filter_q
-## spectral_processing / filter_resonance
-
-- basic_filter_resonance_q_factor
-- filter_resonance_keytracking_amount
-- filter_resonance_q_boost
-- morphing_comb_filter_array_resonance_spacing
-## spectral_processing / filter_spacing
-
-- comb_filter_array_spacing_hz
-## spectral_processing / filter_sweep
-
-- vibe_mathematically_precise_algorithmic_sweep_duration
-## spectral_processing / filter_topology
-
-- spectral_centroid_shift_hz
-## spectral_processing / filter_tracking
-
-- filter_cutoff_tracking_smoothing_ms
-## spectral_processing / filter_velocity
-
-- filter_cutoff_velocity_sensitivity
-## spectral_processing / filter
-
-- filter_pole_count
-- filter_slope_db_per_octave
-- filter_slope_resonance_interaction
-- transient_frequency_focus_high
-- transient_frequency_focus_low
-## spectral_processing / flux_threshold
-
-- spectral_flux_threshold_for_triggering
-## spectral_processing / formant_equalization
-
-- equalizer_morphing_vowel_formant_q_factor
-## spectral_processing / formant_filtering
-
-- spectral_envelope_formant_shift_cents
-## spectral_processing / formant_manipulation
-
-- spectral_processing_formant_shift_smoothing_ms
-## spectral_processing / formant_preservation
-
-- spectral_formant_preservation_ratio
-## spectral_processing / formant_processing
-
-- dynamic_formant_tracking_comb_notch_depth_db
-## spectral_processing / formant_shift_probability
-
-- vfe_fx_fmt1_probability
-## spectral_processing / formant_shift
-
-- spectral_formant_shift_ratio
-## spectral_processing / formant
-
-- spectral_formant_band_gain_db
-## spectral_processing / fourier_transform
-
-- fft_window_size_selection
-## spectral_processing / frame_overlap
-
-- spectral_frame_overlap_ratio
 ## spectral_processing / frequency_balance
 
 - spectral_tilt_slope_db_oct
@@ -833,11 +752,6 @@ Generated: 2026-11-11T10:06:29.679Z
 - spectral_masking_psychoacoustic_threshold_offset
 - spectral_masking_release_ratio
 - spectral_masking_suppression_depth_db
-## spectral_processing / spectral_metrics
-
-- spectral_bandwidth_hz
-- spectral_centroid_hz
-- spectral_rolloff_hz
 ## spectral_processing / spectral_modulation
 
 - spectral_centroid_modulation_depth_percentage
@@ -952,3 +866,84 @@ Generated: 2026-11-11T10:06:29.679Z
 
 - spectral_attack_sharpening_amount
 - spectral_transient_recovery_speed
+## spectral_processing / spectral_tuning
+
+- spectral_tuning_harmonic_basis_partial
+- spectral_tuning_inharmonicity_coefficient
+## spectral_processing / spectral_unmasking
+
+- spectral_unmasking_transient_sensitivity_scale
+## spectral_processing / spectral_velocity_decay
+
+- granular_diffuse_tail_spectral_velocity_decay_ms
+## spectral_processing / spectral_wavelet
+
+- spectral_wavelet_centroid_tracker_inertia
+- spectral_wavelet_packet_subband_energy_entropy_ratio
+## spectral_processing / spectrogram_resolution
+
+- spectrogram_resolution_frequency_bins
+- spectrogram_time_resolution_hop_size
+## spectral_processing / spectrum_visualization
+
+- spectrum_visualization_resolution_bands
+- spectrum_visualization_smoothing_time
+## spectral_processing / stereo_phase_alignment
+
+- spectral_coherence_cross_spectral_phase_degrees
+## spectral_processing / stereo_phase_analysis
+
+- spectral_coherence_cross_spectral_phase_smoothing_ms
+## spectral_processing / stereo_shuffler
+
+- stereo_shuffler_frequency_crossover
+## spectral_processing / stream_segregation
+
+- stream_segregation_frequency_separation_weight
+## spectral_processing / synesthetic_color_mapping
+
+- isomorph_synesthetic_color_hue_frequency_lock
+## spectral_processing / terminal_infinity_attractor
+
+- terminal_infinity_attractor_spectral_density_q
+- terminal_infinity_attractor_spectral_radius
+## spectral_processing / thermal_acoustic_mapping
+
+- isomorph_thermal_acoustic_spectral_tilt_db
+- isomorph_thermal_acoustic_texture_tilt
+## spectral_processing / thermal_tilt
+
+- isomorph_thermal_spectral_tilt_index
+## spectral_processing / tilt_eq
+
+- spectral_tilt_frequency_hinge
+## spectral_processing / timbral_shaping
+
+- spectral_centroid_modulation_depth_percent
+- spectral_ineharmonicity_index
+## spectral_processing / tonic_tanpura_drone
+
+- raga_grama_tonic_tanpura_drone_coupling
+## spectral_processing / tracking_speed
+
+- spectral_centroid_tracking_speed_ms
+## spectral_processing / trajectory_shape_bias
+
+- spectral_centroid_trajectory_shape_bias
+## spectral_processing / trajectory_shape
+
+- spectral_centroid_trajectory_shape
+## spectral_processing / transient_accentuation
+
+- spectral_flux_transient_emphasis_ratio
+## spectral_processing / transient_detection
+
+- spectral_flux_accumulation_window_ms
+- spectral_flux_threshold_hysteresis_db
+- spectral_flux_threshold_level
+- spectral_flux_threshold_sensitivity
+- spectral_flux_transient_sensitivity_ratio
+- spectral_transient_detection_sensitivity
+## spectral_processing / transient_emphasis
+
+- spectral_transient_emphasis_db

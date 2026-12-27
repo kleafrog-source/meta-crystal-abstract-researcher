@@ -38,7 +38,7 @@ export interface AmStageSessionData {
     audio_parameters_gemma?: GemmaSessionParameter[]; audio_parameters_gemma_resolved?: ActiveParameter[];
     spectrogram_parameters_gemma?: GemmaSessionParameter[];
     clap_parameters: ActiveParameter[]; siglip_parameters: ActiveParameter[];
-    text_view: "compact" | "standard" | "expanded"; clap_view: "compact" | "standard" | "expanded"; siglip_view: "compact" | "standard" | "expanded";
+    text_view: "compact" | "standard" | "expanded" | "table"; clap_view: "compact" | "standard" | "expanded" | "table"; siglip_view: "compact" | "standard" | "expanded" | "table";
     show_clap: boolean; show_siglip: boolean; interpolate_clap: boolean; interpolate_siglip: boolean;
   };
   layers: { selected: string[]; timeline_view: "modality" | "layer"; stage2_visible: boolean; stage2_top_k: number; stage2_centroid_percent: number };

@@ -1,88 +1,7 @@
 # V3 technical names · part 12
 
-Generated: 2026-11-11T10:06:29.679Z
+Generated: 2026-12-24T20:37:43.542Z
 
-## spectral_processing / spectral_tuning
-
-- spectral_tuning_harmonic_basis_partial
-- spectral_tuning_inharmonicity_coefficient
-## spectral_processing / spectral_unmasking
-
-- spectral_unmasking_transient_sensitivity_scale
-## spectral_processing / spectral_velocity_decay
-
-- granular_diffuse_tail_spectral_velocity_decay_ms
-## spectral_processing / spectral_wavelet
-
-- spectral_wavelet_centroid_tracker_inertia
-- spectral_wavelet_packet_subband_energy_entropy_ratio
-## spectral_processing / spectrogram_resolution
-
-- spectrogram_resolution_frequency_bins
-- spectrogram_time_resolution_hop_size
-## spectral_processing / spectrum_visualization
-
-- spectrum_visualization_resolution_bands
-- spectrum_visualization_smoothing_time
-## spectral_processing / stereo_phase_alignment
-
-- spectral_coherence_cross_spectral_phase_degrees
-## spectral_processing / stereo_phase_analysis
-
-- spectral_coherence_cross_spectral_phase_smoothing_ms
-## spectral_processing / stereo_shuffler
-
-- stereo_shuffler_frequency_crossover
-## spectral_processing / stream_segregation
-
-- stream_segregation_frequency_separation_weight
-## spectral_processing / synesthetic_color_mapping
-
-- isomorph_synesthetic_color_hue_frequency_lock
-## spectral_processing / terminal_infinity_attractor
-
-- terminal_infinity_attractor_spectral_density_q
-- terminal_infinity_attractor_spectral_radius
-## spectral_processing / thermal_acoustic_mapping
-
-- isomorph_thermal_acoustic_spectral_tilt_db
-- isomorph_thermal_acoustic_texture_tilt
-## spectral_processing / thermal_tilt
-
-- isomorph_thermal_spectral_tilt_index
-## spectral_processing / tilt_eq
-
-- spectral_tilt_frequency_hinge
-## spectral_processing / timbral_shaping
-
-- spectral_centroid_modulation_depth_percent
-- spectral_ineharmonicity_index
-## spectral_processing / tonic_tanpura_drone
-
-- raga_grama_tonic_tanpura_drone_coupling
-## spectral_processing / tracking_speed
-
-- spectral_centroid_tracking_speed_ms
-## spectral_processing / trajectory_shape_bias
-
-- spectral_centroid_trajectory_shape_bias
-## spectral_processing / trajectory_shape
-
-- spectral_centroid_trajectory_shape
-## spectral_processing / transient_accentuation
-
-- spectral_flux_transient_emphasis_ratio
-## spectral_processing / transient_detection
-
-- spectral_flux_accumulation_window_ms
-- spectral_flux_threshold_hysteresis_db
-- spectral_flux_threshold_level
-- spectral_flux_threshold_sensitivity
-- spectral_flux_transient_sensitivity_ratio
-- spectral_transient_detection_sensitivity
-## spectral_processing / transient_emphasis
-
-- spectral_transient_emphasis_db
 ## spectral_processing / transient_processing_dynamics
 
 - spectral_flux_transient_emphasis_decay_rate
@@ -1022,3 +941,38 @@ Generated: 2026-11-11T10:06:29.679Z
 ## synthesis / subtractive_synthesis
 
 - sub_filter_envelope_decay_time_ms
+- subtractive_filter_cutoff_env_amount_bipolar_ratio
+- subtractive_filter_cutoff_env_amount_velocity_curve
+- subtractive_filter_cutoff_env_amount_velocity_curve_exponent
+- subtractive_filter_cutoff_env_amount_velocity_curve_factor
+- subtractive_filter_cutoff_env_amount_velocity_curve_pivot
+- subtractive_filter_cutoff_env_amount_velocity_curve_shape
+- subtractive_filter_cutoff_env_amount_velocity_mode
+- subtractive_filter_cutoff_env_amount_velocity_pivot_ratio
+- subtractive_filter_cutoff_env_amount_velocity_pivot_value
+- subtractive_filter_cutoff_env_amount_velocity_scale
+- subtractive_filter_cutoff_env_amount_velocity_sensitivity
+- subtractive_filter_cutoff_env_amount_velocity_threshold
+- subtractive_filter_cutoff_key_tracking_offset_semitones
+- subtractive_filter_cutoff_lfo_depth_mode
+- subtractive_filter_cutoff_lfo_depth_octaves
+- subtractive_filter_cutoff_lfo_depth_velocity_scale
+- subtractive_filter_cutoff_lfo_phase_offset_degrees
+- subtractive_filter_cutoff_lfo_phase_offset_ratio
+- subtractive_filter_cutoff_lfo_phase_sync_mode
+- subtractive_filter_cutoff_lfo_waveform
+- subtractive_filter_cutoff_lfo_waveform_invert
+- subtractive_filter_cutoff_tracking_slope_ratio
+- subtractive_filter_cutoff_velocity_curve_shape
+- subtractive_filter_drive_gain_db
+- subtractive_filter_envelope_amount_db
+- subtractive_filter_envelope_decay_curve_shape
+- subtractive_filter_envelope_velocity_sensitivity
+- subtractive_filter_key_tracking_pivot_note
+- subtractive_filter_resonance_drive_saturation_ratio
+- subtractive_filter_resonance_key_tracking_ratio
+- subtractive_filter_resonance_lfo_depth_ratio
+- subtractive_filter_resonance_limit_db
+- subtractive_filter_resonance_limit_mode
+- subtractive_filter_resonance_q_factor
+- subtractive_filter_resonance_temperature_drift_percent

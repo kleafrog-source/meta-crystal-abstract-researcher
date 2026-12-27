@@ -412,7 +412,7 @@ const phantomAudioScenario: AutomationScenarioDefinition = (() => {
       { name: "previousStage", from: `stage:${exportTimeline.stageId}`, port: "order" },
       { name: "input", from: `stage:${exportTimeline.stageId}`, port: "result" },
     ],
-    settings: { requested: { maxCodePoints: 32000 }, effective: { maxCodePoints: 32000 }, origin: "scenario_default" },
+    settings: { requested: { maxCodePoints: 20000 }, effective: { maxCodePoints: 20000 }, origin: "scenario_default" },
   });
   const exportFiles = makeStage(id, "result.export_files", 4, false, {
     title: "Export Phantom Timeline V3 JSON",
@@ -420,11 +420,12 @@ const phantomAudioScenario: AutomationScenarioDefinition = (() => {
       { name: "previousStage", from: `stage:${limitTimeline.stageId}`, port: "order" },
       { name: "sources", from: `stage:${limitTimeline.stageId}`, port: "result" },
     ],
+    settings: { requested: { characterLimit: 32_000 }, effective: { characterLimit: 32_000 }, origin: "scenario_default" },
   });
   return {
     id, version: 2,
     title: "Phantom Audio → text retrieval → FlowMusic Timeline V3 · Phantom",
-    description: "Prepare a separate LLM Brief for each phantom window, run sequential text retrieval without audio models, then compact the dedicated Phantom Timeline V3 export to the 32,000-code-point limit.",
+    description: "Prepare a separate LLM Brief for each phantom window, run sequential text retrieval without audio models, then compact the dedicated Phantom Timeline V3 export to 20,000 Unicode code points.",
     goal: "phantom_timeline",
     acceptedInputs: ["brief_only"],
     preparationPolicies: { source: "brief-only", audio: "forbidden", windowTraversal: "chronological-sequential", textBanks: ["qwen3", "embeddinggemma2_text"] },

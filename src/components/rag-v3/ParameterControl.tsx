@@ -21,6 +21,7 @@ import { V3InfoTip, V3Tooltip } from "./V3Tooltip";
 import { ACOUSTIC_DOMAIN_LAYERS, GLOBAL_CONSENSUS_LAYER } from "@/lib/domain-layers";
 import { classifyDomainLayer } from "@/lib/am-parameters-catalogue/domain-layer-config";
 import { useUiText } from "@/lib/ui-i18n";
+import { selectOptionForValue } from "@/lib/rag-v3/value-selection";
 
 export function ParameterControl(props: {
   param: ActiveParameter;
@@ -53,7 +54,7 @@ export function ParameterControl(props: {
     ? props.param.selected_value !== undefined
     : hasExplicitStatus ? false : props.param.current_value !== undefined || props.param.suggested_value !== undefined;
   const displayValue = domainUnavailable ? undefined : props.param.selected_value !== undefined
-    ? props.param.selected_value
+    ? selectOptionForValue(props.param, props.param.selected_value) ?? props.param.selected_value
     : props.param.current_value !== undefined ? props.param.current_value : props.param.suggested_value;
   const formatValue = (value: ParameterValue | undefined) => value === undefined ? "—" : value !== null && typeof value === "object" ? JSON.stringify(value) : String(value);
   const numericValue = typeof displayValue === "number" ? displayValue : Number(displayValue) || 0;

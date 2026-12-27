@@ -1,10 +1,7 @@
 # V3 technical names · part 4
 
-Generated: 2026-11-11T10:06:29.679Z
+Generated: 2026-12-24T20:37:43.542Z
 
-## dynamics / transient_attack_processing
-
-- dynamic_transient_attack_boost_db
 ## dynamics / transient_clipping
 
 - sub_bass_transient_clipping_threshold_db
@@ -173,10 +170,6 @@ Generated: 2026-11-11T10:06:29.679Z
 ## dynamics / velocity_response
 
 - midi_note_velocity_curve
-## dynamics / visual_effects
-
-- fx_decay_trail_length
-- fx_reactivity_speed_to_transients
 ## dynamics / vocal_envelopes
 
 - vocal_dynamic_behavior_transient_profile
@@ -595,9 +588,6 @@ Generated: 2026-11-11T10:06:29.679Z
 ## experimental_processing / topological_analysis
 
 - topological_winding_number_pi3_s3_index
-## Generative Algorithms / Algorithmic Composition
-
-- generative_lsystem_recursion_depth_limit
 ## generative_algorithms / aleatoric_modulation
 
 - stochastic_pitch_drift_cents
@@ -992,3 +982,5 @@ Generated: 2026-11-11T10:06:29.679Z
 - generative_pattern_groove_humanize_velocity_decay_rate_hz
 - generative_pattern_groove_humanize_velocity_decay_smoothing_ms
 - generative_pattern_groove_humanize_velocity_decay_smoothing_q_boost_db_value
+- generative_pattern_groove_humanize_velocity_decay_smoothing_q_factor
+- generative_pattern_groove_humanize_velocity_offset

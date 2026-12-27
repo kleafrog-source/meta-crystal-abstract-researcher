@@ -1,44 +1,9 @@
 # V3 technical names · part 13
 
-Generated: 2026-11-11T10:06:29.679Z
+Generated: 2026-12-24T20:37:43.542Z
 
 ## synthesis / subtractive_synthesis
 
-- subtractive_filter_cutoff_env_amount_bipolar_ratio
-- subtractive_filter_cutoff_env_amount_velocity_curve
-- subtractive_filter_cutoff_env_amount_velocity_curve_exponent
-- subtractive_filter_cutoff_env_amount_velocity_curve_factor
-- subtractive_filter_cutoff_env_amount_velocity_curve_pivot
-- subtractive_filter_cutoff_env_amount_velocity_curve_shape
-- subtractive_filter_cutoff_env_amount_velocity_mode
-- subtractive_filter_cutoff_env_amount_velocity_pivot_ratio
-- subtractive_filter_cutoff_env_amount_velocity_pivot_value
-- subtractive_filter_cutoff_env_amount_velocity_scale
-- subtractive_filter_cutoff_env_amount_velocity_sensitivity
-- subtractive_filter_cutoff_env_amount_velocity_threshold
-- subtractive_filter_cutoff_key_tracking_offset_semitones
-- subtractive_filter_cutoff_lfo_depth_mode
-- subtractive_filter_cutoff_lfo_depth_octaves
-- subtractive_filter_cutoff_lfo_depth_velocity_scale
-- subtractive_filter_cutoff_lfo_phase_offset_degrees
-- subtractive_filter_cutoff_lfo_phase_offset_ratio
-- subtractive_filter_cutoff_lfo_phase_sync_mode
-- subtractive_filter_cutoff_lfo_waveform
-- subtractive_filter_cutoff_lfo_waveform_invert
-- subtractive_filter_cutoff_tracking_slope_ratio
-- subtractive_filter_cutoff_velocity_curve_shape
-- subtractive_filter_drive_gain_db
-- subtractive_filter_envelope_amount_db
-- subtractive_filter_envelope_decay_curve_shape
-- subtractive_filter_envelope_velocity_sensitivity
-- subtractive_filter_key_tracking_pivot_note
-- subtractive_filter_resonance_drive_saturation_ratio
-- subtractive_filter_resonance_key_tracking_ratio
-- subtractive_filter_resonance_lfo_depth_ratio
-- subtractive_filter_resonance_limit_db
-- subtractive_filter_resonance_limit_mode
-- subtractive_filter_resonance_q_factor
-- subtractive_filter_resonance_temperature_drift_percent
 - subtractive_filter_resonance_tracking_ratio
 - subtractive_filter_slope_db_oct
 - subtractive_synth_filter_key_tracking_ratio
@@ -667,7 +632,6 @@ Generated: 2026-11-11T10:06:29.679Z
 - reverb_late_reflection_highpass_q_decay_scale
 - reverb_late_reflection_highpass_q_decay_scale_contour
 - reverb_late_reflection_highpass_q_decay_scale_exponent
-- reverb_late_reflection_highpass_q_decay_scale_exponent_factor
 - reverb_late_reflection_highpass_q_decay_scale_factor
 - reverb_late_reflection_highpass_q_decay_scale_mode
 - reverb_late_reflection_highpass_q_decay_smoothing_ms
@@ -859,27 +823,6 @@ Generated: 2026-11-11T10:06:29.679Z
 ## transport_control / tuning_reference
 
 - global_tuning_a4_hz
-## ui_interaction / brightness_control
-
-- visual_feedback_brightness_modulation_depth
-## ui_interaction / color_control
-
-- visual_feedback_color_hue_shift_speed
-## ui_interaction / cycle_control
-
-- visual_feedback_cycle_interval
-## ui_interaction / event_triggering
-
-- visual_event_trigger_energy_threshold
-## ui_interaction / visual_complexity
-
-- visual_complexity_density_limit
-## ui_interaction / visual_feedback
-
-- visual_cue_sensitivity_to_dynamics
-## ui_interaction / visual_timing
-
-- visual_event_duration_adaptive_scale
 ## vector_control / display_formatting
 
 - vector_4digit_display_format
@@ -912,3 +855,61 @@ Generated: 2026-11-11T10:06:29.679Z
 ## vector_control / semantic_similarity
 
 - semantic_vector_cosine_similarity_min
+## vector_control / spatial_drift
+
+- granular_diffuse_cloud_spatial_velocity_vector_m_s
+## vector_control / texture_blending
+
+- hybrid_texture_source_a_weight
+## vector_control / vector_asymmetry
+
+- omega_operator_vector_asymmetry_slope_exponent
+## vector_control / vector_digits
+
+- adaptive_alignment_groove_digit_a
+- entropy_chaos_digit_e
+- impact_aggression_digit_i
+- spatial_stereo_width_digit_s
+## vector_control / vector_stiffness
+
+- omega_operator_vector_monotonic_slope_stiffness
+## vector_control / vocal_alignment
+
+- vfe_vector_alignment_default
+## vector_control / vocal_impact
+
+- vfe_vector_impact_default
+## vector_control / vocal_spatiality
+
+- vfe_vector_spatial_default
+## vocal_morphology / acoustic_aerodynamics
+
+- vocal_subglottal_pressure_tremor_frequency_hz
+## vocal_morphology / acoustic_resonance
+
+- nasal_cavity_coupling_ratio
+## vocal_morphology / aerodynamics
+
+- vocal_subglottal_airflow_rate_liters_per_sec
+- vocal_subglottal_pressure_pascal_decay_rate
+- vocal_subglottal_pressure_pascal_decay_time_ms
+- vocal_subglottal_pressure_pascal_envelope_attack_level
+- vocal_subglottal_pressure_pascal_envelope_attack_ms
+- vocal_subglottal_pressure_pascal_envelope_attack_shape
+- vocal_subglottal_pressure_pascal_envelope_decay_ms
+- vocal_subglottal_pressure_pascal_envelope_decay_shape
+- vocal_subglottal_pressure_pascal_envelope_hold_level
+- vocal_subglottal_pressure_pascal_envelope_hold_ms
+- vocal_subglottal_pressure_pascal_envelope_hold_shape
+- vocal_subglottal_pressure_pascal_envelope_release_level
+- vocal_subglottal_pressure_pascal_envelope_release_scale_factor
+- vocal_subglottal_pressure_pascal_envelope_release_shape
+- vocal_subglottal_pressure_pascal_envelope_release_shape_scale
+- vocal_subglottal_pressure_pascal_envelope_release_shape_type
+- vocal_subglottal_pressure_pascal_envelope_release_time_ms
+- vocal_subglottal_pressure_pascal_envelope_sustain_decay_time_ms
+- vocal_subglottal_pressure_pascal_envelope_sustain_level
+- vocal_subglottal_pressure_pascal_envelope_sustain_ratio
+- vocal_subglottal_pressure_pascal_envelope_sustain_shape
+- vocal_subglottal_pressure_pascal_gradient
+- vocal_subglottal_pressure_pascal_level

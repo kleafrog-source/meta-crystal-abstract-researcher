@@ -28,6 +28,8 @@ export interface EnrichedParameter {
   item_schema?: Record<string, ParameterValue>;
   unit?: string;
   options?: ParameterValue[];
+  /** Present only when a Select option represents a typed source value. */
+  select_value_mapping?: Record<string, ParameterValue>;
   min_length?: number;
   max_length?: number;
   lyria_prompt_tags: string[];
@@ -71,6 +73,8 @@ export interface ActiveParameter {
   detail: string;
   unit?: string;
   options?: string[];
+  /** Present only when a Select option represents a typed source value. */
+  select_value_mapping?: Record<string, ParameterValue>;
   value_candidates?: ParameterValue[];
   published_values?: ParameterValue[];
   value_schema?: Record<string, ParameterValue>;

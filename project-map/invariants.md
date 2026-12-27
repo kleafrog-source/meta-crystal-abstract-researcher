@@ -1,0 +1,29 @@
+# Инварианты и границы
+
+Этот список намеренно краток: включены только правила, значимые для навигации и безопасности изменений, с указанием области действия и источника. Перед изменением перечитай текущий `AGENTS.md`: инструкции пользователя могут обновляться.
+
+| Правило | Область | Ошибка, которую предотвращает | Основание и способ проверки |
+|---|---|---|---|
+| **Каталог параметров — единственная authority членства параметров для retrieval.** | Каталог, retrieval и построение параметрных индексов | Смешение опубликованных параметров с историческими Genesis snapshots или runtime atom corpus. | [Документ authority](../docs/catalogue-authority.md), [`catalogue.ts`](../src/lib/am-parameters-catalogue/catalogue.ts), [`rag-v3/search.ts`](../src/lib/rag-v3/search.ts). Перед изменением проследить источник конкретного API и фильтры. |
+| **Индексы производны; статус и rebuild — отдельные действия.** | Service Bay и consumers индексов | Считать открытие UI rebuild или признаком свежести, либо незаметно перестраивать модельные данные. | [Матрица](../docs/service-bay-index-matrix.md), [`index-job.ts`](../src/lib/am-parameters-catalogue/index-job.ts), `AGENTS.md`. Проверять manifest, fingerprint, encoder и явный trigger. |
+| **Банки AM-Stage строго разделены по encoder/modality/pass.** | Banks `text.qwen.resolved`, `text.gemma.awtd`, `audio.clap.resolved`, `spec.siglip.resolved` и соседние банки | Сливать результаты разных encoders или направлять в неверный bank только потому, что payload похож. | Текущий `AGENTS.md`, [описание банков](../docs/service-bay-index-matrix.md), [`rag-v3/types.ts`](../src/lib/rag-v3/types.ts). Проверить каждый writer, reader и export. Не трактовать `AWTD` и `Resolved` как синонимы. |
+| **Параметры меняются через Каталог; пакетные кандидаты сначала попадают в его очередь.** | Genesis UI/API, Combinatorial Synthesis, Meta-Crystal V3 Lab и Parameter Catalogue | Обойти очередь и записать generator package прямо в live library. | [`publish route`](../src/app/api/combinatorial-genesis/publish/route.ts) проверяет и ставит кандидатов в очередь; [`commitCatalogueQueue`](../src/lib/am-parameters-catalogue/commit.ts) записывает библиотеку; подтверждение находится в Header [`AMParametersCataloguePage.tsx`](../src/components/pages/AMParametersCataloguePage.tsx). |
+| **Service Bay candidate, Genesis parameter package и legacy inbox endpoint — разные процессы.** | Managed index rebuild, candidate package API и legacy inbox route | Направить данные или действие в неверный pipeline по совпадению слов `candidate` или `pipeline`. | [`ManagedRebuildPanel.tsx`](../src/components/rag-v3/ManagedRebuildPanel.tsx), [`/api/rag-v3/rebuild`](../src/app/api/rag-v3/rebuild/route.ts), [`publish route`](../src/app/api/combinatorial-genesis/publish/route.ts), [`pipeline route`](../src/app/api/combinatorial-genesis/pipeline/route.ts). Package dry-run/queue commit не подключает index candidate; Service Bay `Connect` не пишет параметры. |
+| **Legacy inbox pipeline отключён; `pipeline-job.ts` остаётся status/guard dependency.** | Legacy inbox endpoint и guards каталога/нормализации | Запустить старый inbox path или ошибочно объявить весь Genesis выведенным из эксплуатации. | Текущий `AGENTS.md`; `startPipelineJob`/`restartPipelineJob` возвращают disabled reason, POST legacy route отвечает 410, а `getPipelineJob` используется как status/guard dependency. См. [`pipeline-job.ts`](../src/lib/combinatorial-genesis/pipeline-job.ts). |
+| **Не возвращать явно архивные подсистемы cleanup-скриптами.** | HotS constructor, legacy Pipelines UI/API, Enrichment page/API, Torus/Metis/GW-Collapser UI/API | Реанимировать архивный UI/API при уборке или переносе. | Текущий `AGENTS.md`; сверить scope до очистки. Упоминание в старой документации само по себе не означает активность. |
+| **Сохранять артефакты, выбранные активными corpus pointers.** | `data/combinatorial-genesis/datasets/latest.json` (Qwen) и `data/combinatorial-genesis/datasets/embeddinggemma2-latest.json` (EmbeddingGemma 2) | Удалить или перезаписать выбранные артефакты, зафиксировав в инструкции старый candidate ID. | Текущий `AGENTS.md`; [`resolveActiveQwenBundleRoot` / `resolveActiveGemmaBundleRoot`](../src/lib/rag-v3/composite-index.ts). Перед обслуживанием разрешить pointer, прочитать выбранный manifest и не считать невыбранные bundle активными. |
+| **GitNexus обязателен для impact до правки и graph change analysis перед коммитом.** | Кодовые изменения и коммиты | Считать отсутствие очевидных callers доказательством безопасности или пропустить риск. | Текущий `AGENTS.md`. Запустить `node .gitnexus/run.cjs impact ... --direction upstream --repo .`; после изменений перед коммитом `detect-changes --scope all`. Риск `UNKNOWN` — не низкий. |
+| **Не читать запрещённые каталоги.** | `.vendor/`, `audio_parts/`, `db/` | Нежелательное сканирование vendor/audio/database payloads при обзоре. | Текущий `AGENTS.md`. Ограничивать `rg`, списки файлов и рекурсивное чтение. |
+| **Не менять lifecycle production services без разрешения в текущих инструкциях.** | Main checkout и живой `:3000` | Остановить, пересобрать или перезапустить проект вопреки текущей процедуре. | Текущий `AGENTS.md`. На дату этого среза агенту запрещено запускать `python stop.py`, `python rebuild.py`, `python start.py`; rebuild выполняет Andrey. |
+
+## Правила разделения поисковых источников
+
+Похожие названия не означают общий источник или пространство векторов. Отдельно проверяй:
+
+- Qwen text и EmbeddingGemma text индексы;
+- CLAP audio и SigLIP2 image/spectrogram индексы;
+- `AWTD`/identity-role проход и `Resolved` value pass;
+- parameter catalogue и runtime atoms;
+- читающий статус индексов и явную операцию rebuild.
+
+Один кодовый объект может обслуживать несколько маршрутов. Не меняй его до graph impact и проверки текстовых/динамических ссылок, особенно когда graph сообщает `UNKNOWN`.

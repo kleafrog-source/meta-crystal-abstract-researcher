@@ -69,6 +69,7 @@ function normalizeParameter(parameter: GenesisLibraryParameter): EnrichedParamet
     default: rawDefault as ParameterValue | undefined,
     unit: typeof parameter.unit === "string" ? parameter.unit : undefined,
     options: Array.isArray(parameter.options) ? parameter.options as ParameterValue[] : undefined,
+    select_value_mapping: parameter.select_value_mapping && typeof parameter.select_value_mapping === "object" ? parameter.select_value_mapping as Record<string, ParameterValue> : undefined,
     value_candidates: Array.isArray(parameter.value_candidates) ? parameter.value_candidates as ParameterValue[] : undefined,
     published_values: Array.isArray(parameter.published_values) ? parameter.published_values as ParameterValue[] : undefined,
     value_schema: parameter.value_schema && typeof parameter.value_schema === "object" ? parameter.value_schema as Record<string, ParameterValue> : undefined,

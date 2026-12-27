@@ -388,6 +388,18 @@ export function validateUserScenarioDefinition(definition: AutomationScenarioDef
         if (value !== undefined && typeof value !== "boolean") issues.push(`Stage ${stage.stageId} setting ${key} must be boolean.`);
       }
     }
+    if (stage.actionId === "flowmusic.phantom.limit") {
+      const maxCodePoints = stage.settings.effective.maxCodePoints ?? stage.settings.requested.maxCodePoints ?? 32_000;
+      if (!Number.isInteger(maxCodePoints) || Number(maxCodePoints) < 1 || Number(maxCodePoints) > 32_000) {
+        issues.push(`Stage ${stage.stageId} requires Максимум символов as an integer from 1 to 32000 Unicode code points.`);
+      }
+    }
+    if (stage.actionId === "flowmusic.phantom.limit") {
+      const maxCodePoints = stage.settings.effective.maxCodePoints ?? stage.settings.requested.maxCodePoints ?? 32_000;
+      if (!Number.isInteger(maxCodePoints) || Number(maxCodePoints) < 1 || Number(maxCodePoints) > 32_000) {
+        issues.push(`Stage ${stage.stageId} requires Максимум символов as an integer from 1 to 32000 Unicode code points.`);
+      }
+    }
     if (stage.actionId === "data.intersection" || stage.actionId === "data.difference") {
       const bindings = stage.inputBindings.filter((binding) => binding.port !== "order");
       const names = bindings.map((binding) => binding.name);

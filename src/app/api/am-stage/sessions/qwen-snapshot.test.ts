@@ -26,6 +26,7 @@ import { GET as GET_ONE } from "./[id]/route";
 import { applyQwenArtifact, markQwenManual, qwenSessionMetadataForSnapshot, removeQwenParameter, replaceQwenBank, restoreQwenMetadataFromSnapshot, restoreQwenSessionState, type QwenSessionState } from "@/lib/am-stage-automation/qwen-stage-apply";
 import { restoreBriefImportState, type BriefImportState } from "@/lib/am-stage-automation/brief-stage-apply";
 import type { ActiveParameter } from "@/lib/rag-v3/types";
+import { buildMacroExport } from "@/lib/rag-v3/macro-export";
 
 const qwen: ActiveParameter[] = [{
   technical_name: "filter_cutoff_hz", current_value: 1200, suggested_value: 1200, default: 1000, before: 1000,
@@ -124,6 +125,43 @@ describe("Qwen metadata through штатный session API", () => {
     expect(restored.snapshot.data.banks.text_parameters_gemma).toEqual(originalBanks.gemma);
     expect(restored.snapshot.data.banks.clap_parameters).toEqual(originalBanks.clap);
     expect(restored.snapshot.data.banks.siglip_parameters).toEqual(originalBanks.siglip);
+  });
+
+  it("round-trips the phase Toggle's option label and typed zero through Qwen Apply and snapshot restore", async () => {
+    const technicalName = "phase_inversion_toggle";
+    const phase: ActiveParameter = {
+      ...neighboring(technicalName), ui_element: "Select", category: "spatial_audio", sub_category: "phase_inversion",
+      default: "Disabled", catalogue_default: "Disabled", options: ["Disabled", "Enabled"],
+      select_value_mapping: { Disabled: 0, Enabled: 1 }, current_value: "Enabled", suggested_value: "Enabled",
+      selected_value: 1, before: "Disabled", source: "retrieval", value_status: "selected",
+    };
+    const sourceEnabled = { ...source, artifactId: "phase-enabled" };
+    const fresh = applyQwenArtifact(restoreQwenSessionState([]), [phase], sourceEnabled, "phase-apply");
+    expect(fresh.parameters.map((row) => row.technical_name)).toEqual([technicalName]);
+
+    const manualState = markQwenManual(fresh, technicalName, "Disabled");
+    expect(manualState.parameters[0].selected_value).toBe(0);
+    const banks = replaceQwenBank({ qwen3: [] as ActiveParameter[], gemma: [] as ActiveParameter[], clap: [] as ActiveParameter[], siglip: [] as ActiveParameter[] }, manualState);
+    const savedResponse = await POST(new Request("http://localhost/api/am-stage/sessions", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "typed Toggle fixture", data: sessionData(qwenSessionMetadataForSnapshot(manualState), banks) }),
+    }));
+    expect(savedResponse.status).toBe(200);
+    const saved = await savedResponse.json() as { snapshot: { meta: { id: string } } };
+    const restoredResponse = await GET_ONE(new Request(`http://localhost/api/am-stage/sessions/${saved.snapshot.meta.id}`), { params: Promise.resolve({ id: saved.snapshot.meta.id }) });
+    const restored = await restoredResponse.json() as { snapshot: { data: { banks: { text_parameters_qwen3: ActiveParameter[]; qwen_import: ReturnType<typeof qwenSessionMetadataForSnapshot> } } } };
+    const restoredState = restoreQwenMetadataFromSnapshot(restored.snapshot.data.banks.text_parameters_qwen3, restored.snapshot.data.banks.qwen_import);
+    const restoredToggle = restored.snapshot.data.banks.text_parameters_qwen3[0]!;
+    expect(restoredState.parameters[0]!.selected_value).toBe(0);
+    expect(restoredToggle.current_value).toBe("Disabled");
+    expect(restoredToggle.selected_value).toBe(0);
+    expect(JSON.parse(buildMacroExport([restoredToggle], "json", ["technical_name"]))[0].value).toBe(0);
+
+    const legacy: ActiveParameter = { ...restoredToggle, current_value: "Enabled", suggested_value: "Enabled", selected_value: 1 };
+    const addOnly = applyQwenArtifact(restoreQwenSessionState([legacy]), [phase], { ...source, artifactId: "phase-reapply" }, "phase-add-only");
+    expect(addOnly.parameters).toHaveLength(1);
+    expect(addOnly.parameters[0].current_value).toBe("Enabled");
+    expect(addOnly.parameters[0].selected_value).toBe(1);
   });
 
   it("keeps the E re-apply result on a current revision and rejects a stale save", async () => {

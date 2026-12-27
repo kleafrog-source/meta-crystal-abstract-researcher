@@ -1,6 +1,6 @@
 # V3 technical names · part 2
 
-Generated: 2026-11-11T10:06:29.679Z
+Generated: 2026-12-24T20:37:43.542Z
 
 ## algorithmic_composition / rhythm_density
 
@@ -849,11 +849,6 @@ Generated: 2026-11-11T10:06:29.679Z
 ## cross_domain_controls / psychoacoustic_mastering
 
 - psychoacoustic_loudness_crossover_freq_hz
-## cross_domain_controls / psychoacoustic_metrics
-
-- perceptual_sharpness_sone_ratio
-- roughness_psychoacoustic_index_vacil
-- tonal_fluctuation_strength_dodic
 ## cross_domain_controls / remote_control
 
 - remote_control_filter_frequency_bandwidth

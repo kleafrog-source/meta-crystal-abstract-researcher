@@ -1,7 +1,7 @@
 export const PUBLISHED_PARAMETER_FIELDS = [
   "technical_name", "name_ru", "description_en", "description_ru", "category", "sub_category",
   "ui_element", "min_value", "max_value", "step", "default", "unit", "quantity_kind",
-  "options", "lyria_prompt_tags", "semantic_keywords", "domain", "domain_layer",
+  "options", "select_value_mapping", "lyria_prompt_tags", "semantic_keywords", "domain", "domain_layer",
 ] as const;
 
 export const DOMAIN_LAYERS = [

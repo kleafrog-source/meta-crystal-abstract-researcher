@@ -1,65 +1,9 @@
 # V3 technical names · part 14
 
-Generated: 2026-11-11T10:06:29.679Z
+Generated: 2026-12-24T20:37:43.542Z
 
-## vector_control / spatial_drift
-
-- granular_diffuse_cloud_spatial_velocity_vector_m_s
-## vector_control / texture_blending
-
-- hybrid_texture_source_a_weight
-## vector_control / vector_asymmetry
-
-- omega_operator_vector_asymmetry_slope_exponent
-## vector_control / vector_digits
-
-- adaptive_alignment_groove_digit_a
-- entropy_chaos_digit_e
-- impact_aggression_digit_i
-- spatial_stereo_width_digit_s
-## vector_control / vector_stiffness
-
-- omega_operator_vector_monotonic_slope_stiffness
-## vector_control / vocal_alignment
-
-- vfe_vector_alignment_default
-## vector_control / vocal_impact
-
-- vfe_vector_impact_default
-## vector_control / vocal_spatiality
-
-- vfe_vector_spatial_default
-## vocal_morphology / acoustic_aerodynamics
-
-- vocal_subglottal_pressure_tremor_frequency_hz
-## vocal_morphology / acoustic_resonance
-
-- nasal_cavity_coupling_ratio
 ## vocal_morphology / aerodynamics
 
-- vocal_subglottal_airflow_rate_liters_per_sec
-- vocal_subglottal_pressure_pascal_decay_rate
-- vocal_subglottal_pressure_pascal_decay_time_ms
-- vocal_subglottal_pressure_pascal_envelope_attack_level
-- vocal_subglottal_pressure_pascal_envelope_attack_ms
-- vocal_subglottal_pressure_pascal_envelope_attack_shape
-- vocal_subglottal_pressure_pascal_envelope_decay_ms
-- vocal_subglottal_pressure_pascal_envelope_decay_shape
-- vocal_subglottal_pressure_pascal_envelope_hold_level
-- vocal_subglottal_pressure_pascal_envelope_hold_ms
-- vocal_subglottal_pressure_pascal_envelope_hold_shape
-- vocal_subglottal_pressure_pascal_envelope_release_level
-- vocal_subglottal_pressure_pascal_envelope_release_scale_factor
-- vocal_subglottal_pressure_pascal_envelope_release_shape
-- vocal_subglottal_pressure_pascal_envelope_release_shape_scale
-- vocal_subglottal_pressure_pascal_envelope_release_shape_type
-- vocal_subglottal_pressure_pascal_envelope_release_time_ms
-- vocal_subglottal_pressure_pascal_envelope_sustain_decay_time_ms
-- vocal_subglottal_pressure_pascal_envelope_sustain_level
-- vocal_subglottal_pressure_pascal_envelope_sustain_ratio
-- vocal_subglottal_pressure_pascal_envelope_sustain_shape
-- vocal_subglottal_pressure_pascal_gradient
-- vocal_subglottal_pressure_pascal_level
 - vocal_subglottal_pressure_pascal_offset
 - vocal_subglottal_pressure_pascal_ratio
 - vocal_subglottal_pressure_pascal_scale

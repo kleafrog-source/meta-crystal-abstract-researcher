@@ -76,6 +76,7 @@ Settings can override model IDs, providers and enablement. Follow the license an
 
 ## Documentation
 
+- [Current project map (Russian)](project-map/README.md) — maintained navigation, evidence, and safety boundaries for project work; this map is based on the checked-out source and does not establish production deployment state.
 - [Mode cards](docs/modes/)
 - [MMSS mode catalog](docs/mmss-modes/abstract-mindfreak-modes-catalog.mmss.json)
 - [AM-Stage MMSS contract](docs/mmss-modes/am-tri-modal-stage.mmss.json)

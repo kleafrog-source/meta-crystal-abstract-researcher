@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-11-11T10:06:29.679Z",
-  "parameter_count": 6966,
+  "generated_at": "2026-12-24T20:37:43.542Z",
+  "parameter_count": 6903,
   "part_size": 500,
   "part_count": 14,
   "files": [
@@ -11,7 +11,7 @@
     },
     {
       "name": "part-002.md",
-      "count": 500,
+      "count": 497,
       "raw_url": "https://raw.githubusercontent.com/kleafrog-source/meta-crystal-abstract-researcher/main/docs/v3-parameter-catalog/part-002.md"
     },
     {
@@ -21,12 +21,12 @@
     },
     {
       "name": "part-004.md",
-      "count": 500,
+      "count": 498,
       "raw_url": "https://raw.githubusercontent.com/kleafrog-source/meta-crystal-abstract-researcher/main/docs/v3-parameter-catalog/part-004.md"
     },
     {
       "name": "part-005.md",
-      "count": 500,
+      "count": 489,
       "raw_url": "https://raw.githubusercontent.com/kleafrog-source/meta-crystal-abstract-researcher/main/docs/v3-parameter-catalog/part-005.md"
     },
     {
@@ -41,7 +41,7 @@
     },
     {
       "name": "part-008.md",
-      "count": 500,
+      "count": 499,
       "raw_url": "https://raw.githubusercontent.com/kleafrog-source/meta-crystal-abstract-researcher/main/docs/v3-parameter-catalog/part-008.md"
     },
     {
@@ -56,7 +56,7 @@
     },
     {
       "name": "part-011.md",
-      "count": 500,
+      "count": 497,
       "raw_url": "https://raw.githubusercontent.com/kleafrog-source/meta-crystal-abstract-researcher/main/docs/v3-parameter-catalog/part-011.md"
     },
     {
@@ -66,12 +66,12 @@
     },
     {
       "name": "part-013.md",
-      "count": 500,
+      "count": 493,
       "raw_url": "https://raw.githubusercontent.com/kleafrog-source/meta-crystal-abstract-researcher/main/docs/v3-parameter-catalog/part-013.md"
     },
     {
       "name": "part-014.md",
-      "count": 466,
+      "count": 430,
       "raw_url": "https://raw.githubusercontent.com/kleafrog-source/meta-crystal-abstract-researcher/main/docs/v3-parameter-catalog/part-014.md"
     }
   ],

@@ -169,6 +169,11 @@ describe("AM2 nodeflow adapter to the main Automation contract", () => {
       expect(actionSpec(actionId).editable).toBe(true);
     }
     expect(actionSpec("audio.describe_segments.lfm3" as AutomationActionId).settings.find((setting) => setting.key === "sampleLimit")?.editable).toBe(true);
+    const phantom = AUTOMATION_SCENARIOS.find((scenario) => scenario.id === "phantom-audio-text-timeline-v3")!;
+    const phantomLimiter = phantom.stages.find((stage) => stage.actionId === "flowmusic.phantom.limit")!;
+    const phantomSetting = actionSpec("flowmusic.phantom.limit", phantomLimiter, phantom.stages).settings.find((setting) => setting.key === "maxCodePoints");
+    expect(phantomSetting).toMatchObject({ label: "Максимум символов", type: "number", default: 20_000, min: 1, max: 32_000, editable: true });
+    expect(PALETTE_ORDER).not.toContain("flowmusic.phantom.limit");
     expect(actionSpec("data.select" as AutomationActionId).settings.find((setting) => setting.key === "mode")?.editable).toBe(true);
     expect(actionSpec("data.select" as AutomationActionId).settings.find((setting) => setting.key === "fields")?.type).toBe("string-list");
     expect(actionSpec("data.select" as AutomationActionId).settings.find((setting) => setting.key === "fields")?.editable).toBe(true);

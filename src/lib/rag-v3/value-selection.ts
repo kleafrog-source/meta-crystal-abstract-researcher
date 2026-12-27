@@ -9,6 +9,17 @@ export interface ValueSelectionRecord {
   confidence?: number;
 }
 
+export function selectOptionForValue(parameter: ActiveParameter, value: ParameterValue | undefined): string | undefined {
+  if (!parameter.select_value_mapping || value === undefined) return undefined;
+  return Object.entries(parameter.select_value_mapping).find(([, candidate]) => sameJsonValue(candidate, value))?.[0];
+}
+
+export function typedValueForSelectOption(parameter: ActiveParameter, option: string): ParameterValue | undefined {
+  return parameter.select_value_mapping && Object.hasOwn(parameter.select_value_mapping, option)
+    ? parameter.select_value_mapping[option]
+    : undefined;
+}
+
 function sameJsonValue(left: ParameterValue, right: ParameterValue | undefined): boolean {
   if (right === undefined) return false;
   const canonical = (value: ParameterValue): string => {
@@ -41,11 +52,15 @@ export function applyValueSelection<T extends ActiveParameter>(
     ? matchesDefault ? "selected_matches_default" : "selected"
     : selection.status;
   const selected = hasSelection ? selection.value : undefined;
+  const mappedSelection = selected !== undefined && typeof selected === "string"
+    ? parameter.select_value_mapping?.[selected]
+    : undefined;
+  const typedSelected = mappedSelection === undefined ? selected : mappedSelection;
   return {
     ...parameter,
     input_value: inputValue,
     before: inputValue,
-    selected_value: selected,
+    selected_value: typedSelected,
     suggested_value: typeof selected === "number" || typeof selected === "string" ? selected : undefined,
     current_value: typeof selected === "number" || typeof selected === "string" ? selected : undefined,
     value_status: status,

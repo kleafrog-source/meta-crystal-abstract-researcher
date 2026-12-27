@@ -1,11 +1,9 @@
 # V3 technical names · part 5
 
-Generated: 2026-11-11T10:06:29.679Z
+Generated: 2026-12-24T20:37:43.542Z
 
 ## generative_algorithms / pattern_generation
 
-- generative_pattern_groove_humanize_velocity_decay_smoothing_q_factor
-- generative_pattern_groove_humanize_velocity_offset
 - generative_pattern_groove_humanize_velocity_percent
 - generative_pattern_groove_humanize_velocity_q_factor
 - generative_pattern_groove_humanize_velocity_range
@@ -476,9 +474,6 @@ Generated: 2026-11-11T10:06:29.679Z
 ## language_and_phonetics / semantic_ambiguity
 
 - semantic_depth_ambiguity_allowed
-## language_and_phonetics / semantic_domain
-
-- semantic_concept_primary_domain
 ## language_and_phonetics / semantic_effects
 
 - semantic_effect_meaningfulness
@@ -492,9 +487,6 @@ Generated: 2026-11-11T10:06:29.679Z
 ## language_and_phonetics / semantic_resolution
 
 - semantic_ambiguity_resolution_strategy
-## language_and_phonetics / semantic_theme
-
-- semantic_concept_secondary_theme
 ## language_and_phonetics / spectral_density
 
 - spectral_multilingual_texture_density
@@ -844,18 +836,6 @@ Generated: 2026-11-11T10:06:29.679Z
 - fx_chain_closure_tail
 - fx_chain_emergence_layer
 - fx_chain_ritual_chant
-## meta_tagging / generation_seed
-
-- provenance_generation_hash_seed
-## meta_tagging / genre_classification
-
-- classification_genre_family
-## meta_tagging / genre_modifier
-
-- classification_subgenre_modifier
-## meta_tagging / genre_tagging
-
-- descriptive_metadata_genre_label
 ## meta_tagging / hallucination_detection
 
 - hallucination_detection_sensitivity
@@ -869,26 +849,15 @@ Generated: 2026-11-11T10:06:29.679Z
 - iso_language_polyglot_pool
 - iso_language_ritual_chant
 - iso_language_secondary_select
-## meta_tagging / metadata_keywords
-
-- descriptive_metadata_keywords_list
 ## meta_tagging / nft_metadata
 
 - blockchain_audio_nft_metadata_standard
-## meta_tagging / operator_path
-
-- provenance_operator_path_signature
 ## meta_tagging / query_expansion
 
 - semantic_retrieval_query_expansion_factor
 ## meta_tagging / retrieval_depth
 
 - semantic_retrieval_search_depth
-## meta_tagging / schema_validation
-
-- validation_json_schema_required_fields_enforcement
-- validation_json_schema_strictness_level
-- validation_json_schema_version_lock
 ## meta_tagging / self_awareness
 
 - meta_reflection_self_referential_depth
@@ -922,94 +891,6 @@ Generated: 2026-11-11T10:06:29.679Z
 - technique_closure_decay
 - technique_emergence_scream
 - technique_ritual_chant_layer
-## metric_monitoring / anomaly_detection
-
-- surprise_detection_threshold
-## metric_monitoring / condensation_density
-
-- condensation_max_density_ratio
-- condensation_min_density_ratio
-## metric_monitoring / context_optimization
-
-- context_memory_pruning_threshold_tokens
-## metric_monitoring / contextual_memory
-
-- contextual_controller_state_memory_length
-## metric_monitoring / d_metric
-
-- validation_d_metric_pre_flight_ceiling
-## metric_monitoring / divergence_calculation
-
-- d_metric_current_value
-## metric_monitoring / energy_metrics
-
-- event_driven_processing_energy_cost_per_spike
-## metric_monitoring / gate_performance
-
-- quantum_gate_fidelity_threshold_percent
-## metric_monitoring / gesture_precision
-
-- gesture_tracking_resolution_bits
-## metric_monitoring / memory_management
-
-- context_window_memory_decay_rate
-## metric_monitoring / metric_comparison
-
-- similarity_metric_type
-## metric_monitoring / metric_weights
-
-- metric_d_formula_weights_w
-## metric_monitoring / noise_sensitivity
-
-- metric_d_noise_sensitivity_kappa
-## metric_monitoring / quantum_metrics
-
-- quantum_error_correction_code_distance
-- quantum_interference_pattern_visibility
-- quantum_tunneling_probability_threshold
-## metric_monitoring / r_parameter
-
-- vfe_r_value
-## metric_monitoring / recursion_scaling
-
-- recursion_time_rt
-## metric_monitoring / resource_monitoring
-
-- system_resource_monitoring_interval_ms
-## metric_monitoring / retrieval_threshold
-
-- similarity_threshold_for_retrieval
-## metric_monitoring / self_analysis
-
-- self_analysis_coherence_score
-- self_analysis_novelty_index
-## metric_monitoring / session_limits
-
-- biometric_session_duration_max_minutes
-## metric_monitoring / spatial_validation
-
-- spatial_width_s_ratio
-## metric_monitoring / threshold_control
-
-- global_energy_floor_threshold
-## metric_monitoring / velocity_tracking
-
-- velocity_v_ms
-## metric_monitoring / vocal_density
-
-- vfe_metric_d_f
-## metric_monitoring / vocal_dynamics
-
-- vfe_metric_d
-## metric_monitoring / vocal_intensity
-
-- vfe_metric_v
-## metric_monitoring / vocal_rhythm
-
-- vfe_metric_r_t
-## metric_monitoring / vocal_spatiality
-
-- vfe_metric_s
 ## midi_control / aftertouch
 
 - midi_aftertouch_sensitivity_factor
@@ -1256,3 +1137,89 @@ Generated: 2026-11-11T10:06:29.679Z
 ## modulation / energy_cross_modulation
 
 - energy_cross_modulation_depth
+- energy_cross_modulation_phase_offset
+## modulation / envelope_modulation_depth
+
+- tb303_envelope_modulation_depth_scale
+## modulation / eq_automation
+
+- adaptive_eq_automation_shape
+## modulation / euclidean_sequencing
+
+- euclidean_vocal_step_rotation
+## modulation / feedback_amount
+
+- basic_phaser_feedback_percent
+## modulation / feedback_phase_modulation
+
+- feedback_loop_phase_inversion_degree
+## modulation / feedback_saturation
+
+- fm_operator_feedback_saturation_ceiling_db
+## modulation / feedback
+
+- direct_command_feedback_coefficient
+- fm_operator_feedback_depth
+- multitap_delay_fibonacci_cross_feedback_gain_db
+- multitap_delay_fibonacci_feedback_phase_bleed_ratio
+## modulation / filter_modulation_rate
+
+- resonance_center_frequency_modulation_speed
+## modulation / filter_modulation
+
+- comb_filter_modulation_depth_samples
+## modulation / flanger_effect
+
+- flanger_feedback_polarity_inversion
+- flanger_lfo_waveform_symmetry
+## modulation / flanger_phaser
+
+- vibe_alchemical_lab_flanger_rate_hz
+## modulation / flanger_rate
+
+- basic_flanger_rate_hz
+## modulation / flutter_frequency
+
+- tape_flutter_frequency_modulation_depth_hz
+## modulation / fm_synthesis
+
+- fm_micro_modulation_index
+- fm_micro_modulation_speed
+## modulation / formant_control
+
+- real_time_formant_shift_cc
+## modulation / formant_f2_transition
+
+- vocal_formant_f2_transition_glide_ms
+## modulation / frequency_drift
+
+- ring_modulator_carrier_frequency_drift
+## modulation / frequency_following
+
+- haptic_frequency_following
+## modulation / frequency_modulation
+
+- auto_pan_slow_rate_hz
+- pure_melancholy_pitch_drift_cents
+- vibrato_rate_hz
+## modulation / gamaka_lfo_depth
+
+- gamaka_lfo_sruti_modulation_depth
+## modulation / gamaka_lfo_waveform
+
+- gamaka_lfo_phase_symmetry_duty_cycle
+## modulation / gamaka_oscillation_center
+
+- gamaka_oscillation_sruti_centroid_center_offset
+## modulation / gesture_control
+
+- gesture_mapping_smoothness_curve
+## modulation / glide_time
+
+- synth_glide_time
+## modulation / glottal_pulse_width
+
+- glottal_pulse_width_modulation
+## modulation / golden_ratio_rt_invariant
+
+- omega_synthesis_golden_ratio_rt_invariant

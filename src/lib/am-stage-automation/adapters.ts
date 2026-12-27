@@ -271,10 +271,15 @@ export async function executeAutomationAction(stage: StageExecution, context: Au
   if (action === "flowmusic.phantom.limit") {
     const input = inputArtifact(context, "input") as FlowArtifact & { artifactId?: string; description?: Record<string, unknown>; segmentRefs?: Array<{ id: string; startSeconds: number; endSeconds: number }> } | undefined;
     if (!input || input.kind !== "flowmusic-timeline-phantom") throw new Error("FLOWMUSIC_PHANTOM_LIMIT_INPUT_INVALID: a phantom FlowMusic timeline is required.");
-    const result = limitFlowmusicPhantomTimelineV3({ data: input.data as Record<string, unknown>, limit: FLOWMUSIC_PHANTOM_CHARACTER_LIMIT });
-    const description = { ...(input.description ?? {}), limiterDiagnostics: result.diagnostics, serializedCodePointLength: result.finalLength, characterLimit: FLOWMUSIC_PHANTOM_CHARACTER_LIMIT };
+    const rawLimit = context.settings.maxCodePoints ?? FLOWMUSIC_PHANTOM_CHARACTER_LIMIT;
+    if (!Number.isInteger(rawLimit) || Number(rawLimit) < 1 || Number(rawLimit) > FLOWMUSIC_PHANTOM_CHARACTER_LIMIT) {
+      throw new Error(`FLOWMUSIC_PHANTOM_CHARACTER_LIMIT_INVALID: maxCodePoints must be an integer from 1 to ${FLOWMUSIC_PHANTOM_CHARACTER_LIMIT}.`);
+    }
+    const maxCodePoints = Number(rawLimit);
+    const result = limitFlowmusicPhantomTimelineV3({ data: input.data as Record<string, unknown>, limit: maxCodePoints });
+    const description = { ...(input.description ?? {}), limiterDiagnostics: result.diagnostics, serializedCodePointLength: result.finalLength, characterLimit: maxCodePoints };
     const artifacts = [
-      { kind: "flowmusic-timeline-phantom", outputPort: "result", data: result.data, description, segmentRefs: input.segmentRefs, effectiveSettings: { characterLimit: FLOWMUSIC_PHANTOM_CHARACTER_LIMIT } },
+      { kind: "flowmusic-timeline-phantom", outputPort: "result", data: result.data, description, segmentRefs: input.segmentRefs, effectiveSettings: { maxCodePoints, characterLimit: maxCodePoints } },
       { kind: "flowmusic-timeline-phantom", outputPort: "original", data: structuredClone(input.data), description: { ...description, artifactRole: "immutable-full-original" }, segmentRefs: input.segmentRefs, effectiveSettings: context.settings },
     ];
     return { artifacts, metrics: { ...result.diagnostics, inputArtifactId: input.artifactId ?? null, schemaValid: true } };
@@ -312,7 +317,11 @@ export async function executeAutomationAction(stage: StageExecution, context: Au
     return { artifacts, metrics: { ...result.diagnostics, inputArtifactId: input.artifactId ?? null, schemaValid: true } };
   }
   if (action === "result.export_files") {
-    const sources = Array.isArray(context.resolvedInputs.sources) ? context.resolvedInputs.sources as ExportSource[] : context.resolvedInputs.sources ? [context.resolvedInputs.sources as ExportSource] : [];
+    const rawSources = Array.isArray(context.resolvedInputs.sources) ? context.resolvedInputs.sources as ExportSource[] : context.resolvedInputs.sources ? [context.resolvedInputs.sources as ExportSource] : [];
+    const configuredLimit = context.settings.characterLimit;
+    const sources = rawSources.map((source) => source.kind === "flowmusic-timeline-phantom" && configuredLimit !== undefined
+      ? { ...source, description: { ...(source.description ?? {}), characterLimit: configuredLimit } }
+      : source);
     const result = buildAutomationResultExports({
       sources,
       segmentPlan: inputArtifact(context, "segmentPlan") as ExportSource | undefined,

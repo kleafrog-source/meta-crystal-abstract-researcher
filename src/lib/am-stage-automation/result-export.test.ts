@@ -86,6 +86,17 @@ describe("Automation result exports", () => {
     expect(file.sourceArtifactIds).toEqual(["phantom-v3-id"]);
   });
 
+  it("rejects a Phantom JSON file above the saved copied limit while preserving full originals separately", () => {
+    const longTimeline = { schema: "FLOWMUSIC_PRIORITY_TIMELINE_V3_PHANTOM", source: { type: "phantom_audio" }, brief: "😀漢字".repeat(7_000), duration_seconds: 4, windows: [] };
+    expect(() => buildAutomationResultExports({ sources: [{ kind: "flowmusic-timeline-phantom", data: longTimeline, description: { characterLimit: 18_000 } }] })).toThrow("FLOWMUSIC_PHANTOM_EXPORT_LIMIT_EXCEEDED");
+    const limited = { ...longTimeline, brief: "😀漢字".repeat(5_000) };
+    const result = buildAutomationResultExports({ sources: [{ kind: "flowmusic-timeline-phantom", data: limited, description: { characterLimit: 18_000, artifactRole: "immutable-full-original" } }] });
+    const file = fileData(result.artifacts[0]?.data);
+    expect(Array.from(file.content).length).toBeLessThanOrEqual(18_000);
+    expect(JSON.parse(file.content)).toEqual(limited);
+    expect((result.artifacts[0]?.description as Record<string, unknown> | undefined)?.characterLimit).toBe(18_000);
+  });
+
   it("keeps window timing, source values, and the exact SegmentPlan artifact in Priority Timeline", () => {
     const source: ExportSource = {
       artifactId: "gemma-audio-1", actionId: "audio.gemma.awtd", kind: "parameter-bank", bankId: "gemma-audio",

@@ -615,9 +615,9 @@ export const useRagV3Store = create<RagV3State>()(persist((set, get) => ({
         parameter.technical_name === technicalName
           ? {
               ...parameter,
-              selected_value: value,
-              current_value: typeof value === "number" || typeof value === "string" ? value : undefined,
-              suggested_value: typeof value === "number" || typeof value === "string" ? value : undefined,
+              selected_value: typeof value === "string" && parameter.select_value_mapping && Object.hasOwn(parameter.select_value_mapping, value) ? parameter.select_value_mapping[value] : value,
+              current_value: typeof value === "string" && parameter.select_value_mapping && Object.hasOwn(parameter.select_value_mapping, value) ? value : typeof value === "number" || typeof value === "string" ? value : undefined,
+              suggested_value: typeof value === "string" && parameter.select_value_mapping && Object.hasOwn(parameter.select_value_mapping, value) ? value : typeof value === "number" || typeof value === "string" ? value : undefined,
               value_status: "selected",
               selection_detail: "Manually edited in the parameter bank.",
               source: "manual",

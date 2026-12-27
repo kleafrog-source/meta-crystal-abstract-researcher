@@ -9,25 +9,27 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import shutil
 import struct
 import sys
 import tempfile
 import time
 from collections import defaultdict
+from typing import Callable
 from pathlib import Path
 
 import numpy as np
 
 from v3_snapshot import DEFAULT_DATA_ROOT, ensure_snapshot_revision_current, load_v3_snapshot
-from vector_cache import content_key, read_vector, sha256_file, write_vector
+from vector_cache import sha256_file
 
 MODEL_ID = "google/siglip2-base-patch16-224"
 MODEL_REVISION = "75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2"
 DEFAULT_MODEL_PATH = Path(os.environ.get("MMSS_SIGLIP_MODEL", "D:/hfmodels/siglip2-base-patch16-224"))
 DEFAULT_INDEX_DIR = DEFAULT_DATA_ROOT / "morpho-siglip"
-VALUE_CACHE_VERSION = "morpho-values-v1"
 IMAGE_QUERY_CACHE_VERSION = "siglip-image-query-v1"
+SIGLIP_CACHE_FILENAME = "morpho-siglip-cache.sqlite3"
 MIN_CLEAR_ANCHOR_MARGIN = 0.001
 ACOUSTIC_DOMAIN_LAYERS = {
     "VOCAL_MORPHOLOGY_LAYER", "SYNTHESIS_PHYSICS_LAYER", "SPECTRAL_DSP_LAYER",
@@ -59,6 +61,59 @@ def retrieval_text(parameter: dict[str, object]) -> str:
 
 def text_hash(text: str) -> str:
     return hashlib.sha256((MODEL_REVISION + "\0" + text).encode("utf-8")).hexdigest()
+
+
+class SiglipVectorStore:
+    """Single-file content-addressed vector cache for SigLIP2 text and image vectors."""
+
+    def __init__(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.connection = sqlite3.connect(path, timeout=30)
+        self.connection.execute("PRAGMA journal_mode=DELETE")
+        self.connection.execute("PRAGMA synchronous=NORMAL")
+        self.connection.execute("CREATE TABLE IF NOT EXISTS vectors (cache_key TEXT PRIMARY KEY, cache_kind TEXT NOT NULL, cache_scope TEXT NOT NULL, dimensions INTEGER NOT NULL, vector BLOB NOT NULL)")
+        self.connection.commit()
+
+    @staticmethod
+    def key(kind: str, scope: str, value: str) -> str:
+        raw = f"{MODEL_ID}\0{MODEL_REVISION}\0{kind}\0{scope}\0{value}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def get(self, key: str, dimensions: int = 768) -> np.ndarray | None:
+        row = self.connection.execute("SELECT dimensions, vector FROM vectors WHERE cache_key = ?", (key,)).fetchone()
+        if row is None or int(row[0]) != dimensions:
+            return None
+        vector = np.frombuffer(row[1], dtype="<f4")
+        if vector.size != dimensions or not np.isfinite(vector).all():
+            return None
+        return vector.copy()
+
+    def put_many(self, entries: list[tuple[str, np.ndarray]], *, kind: str, scope: str) -> None:
+        rows = []
+        for key, vector in entries:
+            values = np.asarray(vector, dtype="<f4").reshape(-1)
+            if values.size == 0 or not np.isfinite(values).all():
+                raise ValueError("Cannot cache an empty or non-finite SigLIP vector")
+            rows.append((key, kind, scope, int(values.size), sqlite3.Binary(values.tobytes())))
+        with self.connection:
+            self.connection.executemany("INSERT OR REPLACE INTO vectors(cache_key, cache_kind, cache_scope, dimensions, vector) VALUES (?, ?, ?, ?, ?)", rows)
+
+    def prune_snapshot_scopes(self, keep_scope: str) -> None:
+        with self.connection:
+            self.connection.execute("DELETE FROM vectors WHERE cache_kind IN ('parameter-row', 'value-anchor') AND cache_scope != ?", (keep_scope,))
+
+    def compact(self) -> None:
+        self.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        self.connection.execute("VACUUM")
+
+    def close(self) -> None:
+        self.connection.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, _type, _value, _traceback) -> None:
+        self.close()
 
 
 def eligible(parameter: dict[str, object]) -> bool:
@@ -113,15 +168,13 @@ def pooled(output, torch):
     return output if isinstance(output, torch.Tensor) else output.pooler_output
 
 
-def embed_texts_cached(texts: list[str], torch, processor, model, cache_dir: Path, batch_size: int = 64, model_path: Path | None = None) -> np.ndarray:
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    hashes = [hashlib.sha256((MODEL_REVISION + "\0" + VALUE_CACHE_VERSION + "\0" + text).encode("utf-8")).hexdigest() for text in texts]
+def embed_texts_cached(texts: list[str], torch, processor, model, cache: SiglipVectorStore, batch_size: int = 64, model_path: Path | None = None, *, kind: str = "value-anchor", scope: str = "", on_progress: Callable[[int, int], None] | None = None) -> np.ndarray:
+    hashes = [cache.key(kind, scope, text) for text in texts]
     vectors: list[np.ndarray | None] = []
     pending: list[int] = []
     for index, value in enumerate(hashes):
-        path = cache_dir / f"{value}.f32"
-        vector = np.fromfile(path, dtype="<f4") if path.exists() else np.asarray([], dtype=np.float32)
-        if vector.size == 768: vectors.append(vector)
+        vector = cache.get(value)
+        if vector is not None: vectors.append(vector)
         else: vectors.append(None); pending.append(index)
     if pending and (torch is None or processor is None or model is None):
         if model_path is None:
@@ -135,8 +188,9 @@ def embed_texts_cached(texts: list[str], torch, processor, model, cache_dir: Pat
             output = torch.nn.functional.normalize(output.float(), dim=-1).cpu().numpy().astype(np.float32)
         for index, vector in zip(indexes, output):
             vectors[index] = vector
-            path = cache_dir / f"{hashes[index]}.f32"; temporary = path.with_suffix(f".f32.{os.getpid()}.tmp")
-            vector.astype("<f4", copy=False).tofile(temporary); temporary.replace(path)
+        cache.put_many([(hashes[index], vector) for index, vector in zip(indexes, output)], kind=kind, scope=scope)
+        if on_progress:
+            on_progress(start + len(indexes), len(pending))
     return np.stack(vectors).astype(np.float32)  # type: ignore[arg-type]
 
 
@@ -182,12 +236,11 @@ def numeric_value(parameter: dict[str, object], position: float) -> float | int:
     return int(round(value)) if integral else round(value, 8)
 
 
-def load_value_sources(data_root: Path):
+def load_value_sources(data_root: Path, snapshot: dict[str, object] | None = None):
     base = data_root / "v3"
-    snapshot = load_v3_snapshot(data_root)
+    snapshot = snapshot or load_v3_snapshot(data_root)
     parameters = {str(item["technical_name"]): item for item in snapshot["parameters"]}
     range_manifest = read_json(base / "value-anchors" / "manifest.json")
-    select_manifest = read_json(base / "value-anchors" / "select-options.json")
     axes = read_json(base / "anchoring" / "axes.json").get("axes", [])
     polarity = read_json(base / "anchoring" / "polarity_matrix.json")
     relations = read_json(base / "relations" / "manifest.json").get("relations", [])
@@ -203,13 +256,22 @@ def load_value_sources(data_root: Path):
             # SigLIP2 tokenizer truncates long text, which previously erased this suffix.
             anchor = f"Acoustic parameter level {level:.3f}: {label}; {level_phrases.get(level, label)}"
             ranges[str(name)].append({**row, "technical_name": name, "text": f"{anchor}. Parameter: {str(name).replace('_', ' ')}. Context: {context}"})
-    for name, rows in select_manifest.get("parameters", {}).items():
-        parameter = parameters.get(str(name))
-        if not parameter: continue
+    for name, parameter in parameters.items():
+        if parameter.get("ui_element") != "Range" or ranges.get(name): continue
+        context = retrieval_text(parameter)
+        for level, label in level_phrases.items():
+            anchor = f"Acoustic parameter level {level:.3f}: {label}; {label}"
+            ranges[name].append({"technical_name": name, "level": level, "label": label, "text": f"{anchor}. Parameter: {name.replace('_', ' ')}. Context: {context}"})
+    for name, parameter in parameters.items():
+        if parameter.get("ui_element") != "Select": continue
         context = retrieval_text(parameter); aliases = parameter.get("option_aliases") or {}
-        for row in rows:
-            option = str(row.get("option") or ""); option_aliases = ", ".join(str(item) for item in aliases.get(option, [])) if isinstance(aliases, dict) else ""
-            selects[str(name)].append({**row, "technical_name": name, "text": f"Selected mode or option: {option.replace('_', ' ')}; aliases: {option_aliases}. Parameter: {str(name).replace('_', ' ')}. Context: {context}"})
+        options = parameter.get("options") or []
+        if not isinstance(options, list): continue
+        for raw_option in options:
+            if not isinstance(raw_option, str): continue
+            option = raw_option
+            option_aliases = ", ".join(str(item) for item in aliases.get(option, [])) if isinstance(aliases, dict) else ""
+            selects[name].append({"technical_name": name, "option": option, "text": f"Selected mode or option: {option.replace('_', ' ')}; aliases: {option_aliases}. Parameter: {name.replace('_', ' ')}. Context: {context}"})
     axis_rows = []
     for axis in axes:
         for anchor in axis.get("anchors", []):
@@ -219,7 +281,24 @@ def load_value_sources(data_root: Path):
     return ranges, selects, axis_rows, polarity, relations
 
 
-def anchor_values(parameters: list[dict[str, object]], image_vector: np.ndarray, mode: str, data_root: Path, cache_dir: Path, torch, processor, model, model_path: Path | None = None) -> dict[str, dict[str, object]]:
+def value_anchor_texts(parameters: list[dict[str, object]], data_root: Path, snapshot: dict[str, object]) -> list[str]:
+    ranges, selects, axis_rows, _polarity, relations = load_value_sources(data_root, snapshot)
+    texts: list[str] = []
+    relevant_axes = {str(axis) for parameter in parameters for axis in (parameter.get("axes") or [])}
+    for parameter in parameters:
+        name, ui = str(parameter.get("technical_name") or ""), str(parameter.get("ui_element") or "")
+        if ui == "Range": texts.extend(str(row.get("text") or "") for row in ranges.get(name, []))
+        elif ui == "Select": texts.extend(str(row.get("text") or "") for row in selects.get(name, []))
+        elif ui == "Toggle":
+            context = retrieval_text(parameter)
+            texts.extend((f"Toggle state disabled, absent, inactive, switched off. Parameter: {name.replace('_', ' ')}. Context: {context}",
+                          f"Toggle state enabled, present, active, switched on. Parameter: {name.replace('_', ' ')}. Context: {context}"))
+    texts.extend(str(row.get("text") or "") for row in axis_rows if str(row.get("axis")) in relevant_axes)
+    texts.extend(str(relation.get("text") or "") for relation in relations)
+    return [text for text in texts if text]
+
+
+def anchor_values(parameters: list[dict[str, object]], image_vector: np.ndarray, mode: str, data_root: Path, cache: SiglipVectorStore, torch, processor, model, model_path: Path | None = None, cache_scope: str = "") -> dict[str, dict[str, object]]:
     if mode == "default": return {}
     ranges, selects, axis_rows, polarity, relations = load_value_sources(data_root)
     requested: list[tuple[str, str, float | str, str]] = []
@@ -237,7 +316,7 @@ def anchor_values(parameters: list[dict[str, object]], image_vector: np.ndarray,
         if str(row["axis"]) in relevant_axes: requested.append((str(row["axis"]), "axis", float(row["level"]), str(row["text"])))
     for relation in relations: requested.append((str(relation.get("id")), "relation", 0.0, str(relation.get("text") or "")))
     if not requested: return {}
-    matrix = embed_texts_cached([item[3] for item in requested], torch, processor, model, cache_dir, model_path=model_path)
+    matrix = embed_texts_cached([item[3] for item in requested], torch, processor, model, cache, model_path=model_path, kind="value-anchor", scope=cache_scope)
     scores = matrix @ image_vector
     grouped: dict[tuple[str, str], list[tuple[float | str, float]]] = defaultdict(list)
     for item, score in zip(requested, scores): grouped[(item[0], item[1])].append((item[2], float(score)))
@@ -306,6 +385,10 @@ def build_index(
     source_revision: str | None = None, source_snapshot_sha256: str | None = None,
     excluded_sha256: str | None = None, excluded_count: int = 0,
 ) -> dict[str, object]:
+    def report(event: str, **payload: object) -> None:
+        print(json.dumps({"event": event, **payload}, ensure_ascii=False), flush=True)
+
+    report("log", level="info", msg="Checking the prepared SigLIP2 source snapshot")
     snapshot = load_v3_snapshot(
         data_root, snapshot_path=snapshot_path, source_revision=source_revision,
         source_snapshot_sha256=source_snapshot_sha256, excluded_sha256=excluded_sha256,
@@ -320,53 +403,40 @@ def build_index(
         rows = prepared["rows"]
     else:
         rows = build_parameter_rows(snapshot)
-    old_rows_path, old_vectors_path = index_dir / "rows.json", index_dir / "embeddings.f32"
-    old_vectors_by_hash: dict[str, np.ndarray] = {}
-    cache_dir = index_dir.parent / "morpho-siglip-row-cache"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    if old_rows_path.exists() and old_vectors_path.exists():
-        old_rows, old_vectors = read_json(old_rows_path), read_vectors(old_vectors_path)
-        if len(old_rows) == len(old_vectors):
-            for row, vector in zip(old_rows, old_vectors):
-                old_vectors_by_hash[str(row.get("text_sha256"))] = vector
+    report("progress", stage="source_rows", current=len(rows), total=len(rows))
+    report("log", level="info", msg=f"Loaded {len(rows)} parameter rows; opening the local SigLIP2 model")
     hashes = [text_hash(row["text"]) for row in rows]
-    for value in hashes:
-        cached = cache_dir / f"{value}.f32"
-        if value not in old_vectors_by_hash and cached.exists():
-            vector = np.fromfile(cached, dtype="<f4")
-            if vector.size == 768:
-                old_vectors_by_hash[value] = vector
-    pending = [index for index, value in enumerate(hashes) if value not in old_vectors_by_hash]
-    vectors: list[np.ndarray | None] = [old_vectors_by_hash.get(value) for value in hashes]
-    encoded = 0
-    if pending:
-        torch, processor, model = load_runtime(model_path)
-        for start in range(0, len(pending), batch_size):
-            indexes = pending[start:start + batch_size]
-            inputs = processor(text=[rows[index]["text"] for index in indexes], padding="max_length", truncation=True, return_tensors="pt")
-            with torch.inference_mode():
-                output = pooled(model.get_text_features(**inputs), torch)
-                output = torch.nn.functional.normalize(output.float(), dim=-1).cpu().numpy().astype(np.float32)
-            for index, vector in zip(indexes, output):
-                vectors[index] = vector
-                cached = cache_dir / f"{hashes[index]}.f32"
-                temporary = cached.with_suffix(f".f32.{os.getpid()}.tmp")
-                vector.astype("<f4", copy=False).tofile(temporary)
-                temporary.replace(cached)
-            encoded += len(indexes)
-            print(json.dumps({"event": "progress", "stage": "text_embeddings", "current": encoded, "total": len(pending)}), flush=True)
-    if any(vector is None for vector in vectors):
-        raise RuntimeError("Some Morpho vectors were not built")
-    matrix = np.stack(vectors).astype(np.float32)  # type: ignore[arg-type]
+    cache_path = index_dir.parent / SIGLIP_CACHE_FILENAME
+    torch, processor, model = load_runtime(model_path)
+    report("progress", stage="model_ready", current=1, total=1)
+    with SiglipVectorStore(cache_path) as cache:
+        row_keys = [cache.key("parameter-row", str(snapshot["content_sha256"]), row["text"]) for row in rows]
+        row_reused = sum(cache.get(key) is not None for key in row_keys)
+        report("log", level="info", msg=f"Embedding parameter rows ({len(rows) - row_reused} new, {row_reused} reused)")
+        matrix = embed_texts_cached([row["text"] for row in rows], torch, processor, model, cache,
+                                    batch_size=batch_size, kind="parameter-row", scope=str(snapshot["content_sha256"]),
+                                    on_progress=lambda current, total: report("progress", stage="parameter_rows", current=current, total=total))
+        parameter_by_name = {str(item["technical_name"]): item for item in snapshot["parameters"]}  # type: ignore[index,union-attr]
+        eligible_parameters = [parameter_by_name[row["technical_name"]] for row in rows if row["technical_name"] in parameter_by_name]
+        anchors = value_anchor_texts(eligible_parameters, data_root, snapshot)
+        anchor_keys = [cache.key("value-anchor", str(snapshot["content_sha256"]), text) for text in anchors]
+        anchor_reused = sum(cache.get(key) is not None for key in anchor_keys)
+        report("log", level="info", msg=f"Embedding value anchors ({len(anchors) - anchor_reused} new, {anchor_reused} reused)")
+        if anchors:
+            embed_texts_cached(anchors, torch, processor, model, cache, batch_size=batch_size,
+                               kind="value-anchor", scope=str(snapshot["content_sha256"]),
+                               on_progress=lambda current, total: report("progress", stage="value_anchors", current=current, total=total))
+    encoded = len(rows) - row_reused
     staging = index_dir.with_name(f"{index_dir.name}.building")
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True, exist_ok=True)
     write_vectors(staging / "embeddings.f32", matrix)
     stored_rows = [{"technical_name": row["technical_name"], "text_sha256": value} for row, value in zip(rows, hashes)]
     atomic_json(staging / "rows.json", stored_rows)
-    vector_fingerprint = hashlib.sha256((MODEL_REVISION + "\0" + "\n".join(hashes)).encode("utf-8")).hexdigest()
-    manifest = {"schema_version": 1, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "model_id": MODEL_ID, "model_revision": MODEL_REVISION, "model_path": str(model_path), "device": "cpu", "dtype": "float32", "normalization": "l2", "parameter_count": len(rows), "dimensions": int(matrix.shape[1]), "source_snapshot_sha256": snapshot["content_sha256"], "source_revision": snapshot["source_revision"], "vector_fingerprint": vector_fingerprint, "dataset_version": snapshot["dataset_version"], "excluded_sha256": snapshot["excluded_sha256"], "encoded": encoded, "reused": len(rows) - encoded, "scopes": ["sound", "structure"]}
+    vector_fingerprint = hashlib.sha256((MODEL_REVISION + "\0" + str(snapshot["content_sha256"]) + "\0" + "\n".join(hashes)).encode("utf-8")).hexdigest()
+    manifest = {"schema_version": 1, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "model_id": MODEL_ID, "model_revision": MODEL_REVISION, "model_path": str(model_path), "device": "cpu", "dtype": "float32", "normalization": "l2", "parameter_count": len(rows), "dimensions": int(matrix.shape[1]), "source_snapshot_sha256": snapshot["content_sha256"], "source_revision": snapshot["source_revision"], "vector_fingerprint": vector_fingerprint, "dataset_version": snapshot["dataset_version"], "excluded_sha256": snapshot["excluded_sha256"], "encoded": encoded, "reused": row_reused, "anchor_vector_count": len(anchors), "anchor_encoded": len(anchors) - anchor_reused, "cache_file": SIGLIP_CACHE_FILENAME, "scopes": ["sound", "structure"]}
     atomic_json(staging / "manifest.json", manifest)
+    report("log", level="info", msg="Validating source freshness and publishing the completed SigLIP2 index")
     ensure_snapshot_revision_current(snapshot, load_v3_snapshot(data_root))
     backup = index_dir.with_name(f"{index_dir.name}.previous")
     shutil.rmtree(backup, ignore_errors=True)
@@ -376,7 +446,11 @@ def build_index(
     except Exception:
         if backup.exists() and not index_dir.exists(): backup.replace(index_dir)
         raise
+    with SiglipVectorStore(cache_path) as cache:
+        cache.prune_snapshot_scopes(str(snapshot["content_sha256"]))
+        cache.compact()
     shutil.rmtree(backup, ignore_errors=True)
+    report("progress", stage="complete", current=1, total=1)
     return manifest
 
 
@@ -396,7 +470,7 @@ def index_status(data_root: Path, index_dir: Path) -> dict[str, object]:
 def active_parameter(parameter: dict[str, object], similarity: float, anchored: dict[str, object] | None = None) -> dict[str, object]:
     default = parameter.get("default", "")
     if isinstance(default, list): default = ", ".join(str(item) for item in default)
-    allowed = ("technical_name", "name_ru", "description_en", "description_ru", "category", "sub_category", "ui_element", "min_value", "max_value", "step", "unit", "options", "min_length", "max_length", "domain", "quantity_kind")
+    allowed = ("technical_name", "name_ru", "description_en", "description_ru", "category", "sub_category", "ui_element", "min_value", "max_value", "step", "unit", "options", "select_value_mapping", "min_length", "max_length", "domain", "quantity_kind")
     result = {key: parameter[key] for key in allowed if key in parameter}
     value = anchored.get("value", default) if anchored else default
     return {**result, "default": default, "suggested_value": value, "current_value": value, "before": default, "source": anchored.get("source", "default") if anchored else "default", "detail": anchored.get("detail") if anchored else "SigLIP2 image similarity; value remains at V3 default", "value_confidence": anchored.get("value_confidence", 0.0) if anchored else 0.0, "anchor_target": anchored.get("anchor_target") if anchored else None, "similarity": round(similarity, 7), "axes": parameter.get("axes") or [], "lyria_prompt_tags": parameter.get("lyria_prompt_tags") or [], "semantic_keywords": parameter.get("semantic_keywords") or [], "retrieval_scope": parameter.get("retrieval_scope") or "sound"}
@@ -409,28 +483,29 @@ def search_image(image_path: Path, data_root: Path, index_dir: Path, model_path:
     rows, vectors = read_json(index_dir / "rows.json"), read_vectors(index_dir / "embeddings.f32")
     if len(rows) != len(vectors) or vectors.shape[1] != int(status["dimensions"]):
         raise RuntimeError("Morpho index row/vector mismatch")
-    image_cache_dir = index_dir.parent / "morpho-siglip-row-cache" / "image-query-vectors"
-    image_key = content_key(kind="siglip-image-query", version=IMAGE_QUERY_CACHE_VERSION, model_id=MODEL_ID, model_revision=MODEL_REVISION, image_sha256=sha256_file(image_path), processor="AutoProcessor-local-revision-rgb-v1")
-    query = read_vector(image_cache_dir, image_key, int(status["dimensions"]))
-    torch = processor = model = None
-    if query is None:
-        torch, processor, model = load_runtime(model_path)
-        from PIL import Image
-        with Image.open(image_path) as source:
-            image = source.convert("RGB")
-            inputs = processor(images=[image], return_tensors="pt")
-        with torch.inference_mode():
-            encoded = pooled(model.get_image_features(**inputs), torch)
-            query = torch.nn.functional.normalize(encoded.float(), dim=-1).cpu().numpy()[0]
-        write_vector(image_cache_dir, image_key, query)
-    scores = vectors @ query
-    count = min(max(1, top_k), len(rows))
-    order = np.argsort(-scores)[:count]
     snapshot = load_v3_snapshot(data_root)
     parameters = {item["technical_name"]: item for item in snapshot["parameters"]}
-    ranked_parameters = [parameters[rows[int(index)]["technical_name"]] for index in order]
-    anchors = anchor_values(ranked_parameters, query, value_mode, data_root, index_dir.parent / "morpho-siglip-value-cache", torch, processor, model, model_path=model_path)
-    results = [active_parameter(parameter, float(scores[int(index)]), anchors.get(str(parameter["technical_name"]))) for parameter, index in zip(ranked_parameters, order)]
+    with SiglipVectorStore(index_dir.parent / SIGLIP_CACHE_FILENAME) as cache:
+        image_key = cache.key("image-query", "", IMAGE_QUERY_CACHE_VERSION + ":" + sha256_file(image_path))
+        query = cache.get(image_key, int(status["dimensions"]))
+        torch = processor = model = None
+        if query is None:
+            torch, processor, model = load_runtime(model_path)
+            from PIL import Image
+            with Image.open(image_path) as source:
+                image = source.convert("RGB")
+                inputs = processor(images=[image], return_tensors="pt")
+            with torch.inference_mode():
+                encoded = pooled(model.get_image_features(**inputs), torch)
+                query = torch.nn.functional.normalize(encoded.float(), dim=-1).cpu().numpy()[0]
+            cache.put_many([(image_key, query)], kind="image-query", scope="")
+        scores = vectors @ query
+        count = min(max(1, top_k), len(rows))
+        order = np.argsort(-scores)[:count]
+        ranked_parameters = [parameters[rows[int(index)]["technical_name"]] for index in order]
+        anchors = anchor_values(ranked_parameters, query, value_mode, data_root, cache, torch, processor, model,
+                                model_path=model_path, cache_scope=str(snapshot["content_sha256"]))
+        results = [active_parameter(parameter, float(scores[int(index)]), anchors.get(str(parameter["technical_name"]))) for parameter, index in zip(ranked_parameters, order)]
     return {"results": results, "top_k": count, "value_mode": value_mode, "anchored_count": len(anchors), "index": status, "image": {"name": image_path.name}}
 
 

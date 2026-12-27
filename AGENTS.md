@@ -7,10 +7,8 @@
 - Keep AM-Stage banks (`text.qwen.resolved`, `text.gemma.awtd`, `audio.clap.resolved`, `spec.siglip.resolved`) strictly separated; never merge results across different encoders.
 
 ## Build and Server Lifecycle
-- Avoid production rebuilds unless they are necessary to verify or deliver a requested code change; a rebuild is slow and should not be used as a routine check.
-- When a rebuild is necessary, stop the project services first with `python stop.py`, then run `python rebuild.py` and wait for it to finish successfully. A typical build takes about 13–14 minutes; do not treat that wait as a hang or start another build while it is running.
-- Start the project with `python start.py` only after `python rebuild.py` reports success. Do not start or restart services during an active rebuild.
-
+- Make all project changes in the main checkout on the agreed working branch. Do not create repository copies or worktrees. User scenario copies are allowed.
+- If a rebuild is needed to apply a code change, tell Andrey. He performs the rebuild and, after success, starts the project with `python start.py`. The agent must not run `python stop.py`, `python rebuild.py`, or `python start.py`, and must not interfere with the live `:3000` instance. This restriction does not apply to user scenario copies.
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 

@@ -9,7 +9,7 @@ from typing import Any
 PUBLISHED_PARAMETER_FIELDS = (
     "technical_name", "name_ru", "description_en", "description_ru", "category", "sub_category",
     "ui_element", "min_value", "max_value", "step", "default", "unit", "quantity_kind",
-    "options", "lyria_prompt_tags", "semantic_keywords", "domain", "domain_layer",
+    "options", "select_value_mapping", "lyria_prompt_tags", "semantic_keywords", "domain", "domain_layer",
 )
 PUBLISHED_PARAMETER_TYPES = frozenset({"Range", "Select", "Toggle", "Text", "String", "Array"})
 PUBLISHED_DOMAIN_LAYERS = frozenset({
@@ -31,6 +31,14 @@ def clean_published_parameter(parameter: dict[str, Any]) -> dict[str, Any]:
             clean.pop(key, None)
     if ui_element != "Select":
         clean.pop("options", None)
+        clean.pop("select_value_mapping", None)
+    elif "select_value_mapping" in clean:
+        mapping = clean["select_value_mapping"]
+        options = clean.get("options")
+        if (not isinstance(mapping, dict) or not isinstance(options, list)
+                or any(not isinstance(option, str) for option in options)
+                or set(mapping) != set(options)):
+            raise ValueError("select_value_mapping must exactly cover Select options")
     return clean
 
 

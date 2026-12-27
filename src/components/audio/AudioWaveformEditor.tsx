@@ -26,6 +26,7 @@ interface Props {
   seekRequest?: { time: number; token: number };
   loopRegion?: boolean;
   minimap?: boolean;
+  fitToWidth?: boolean;
   spectrogram?: {
     visible: boolean;
     scale: "linear" | "logarithmic" | "mel" | "bark" | "erb";
@@ -152,9 +153,9 @@ function AudioWaveformEditorComponent(props: Props) {
         cursorColor="#f8fafc"
         dragToSeek
         normalize
-        barWidth={2}
-        barGap={1}
-        minPxPerSec={4}
+        minPxPerSec={props.fitToWidth ? 0 : 4}
+         barWidth={props.fitToWidth ? 4 : 2}
+         barGap={props.fitToWidth ? 2 : 1}
       >
         <div className="min-h-[88px] min-w-0 max-w-full overflow-hidden rounded">
           <WaveForm id={waveformId} />
@@ -209,7 +210,7 @@ function sameProps(a: Props, b: Props) {
   return a.url === b.url && a.offset === b.offset && a.duration === b.duration && a.totalDuration === b.totalDuration &&
     a.onDuration === b.onDuration && a.onRegion === b.onRegion && a.onFile === b.onFile && a.instanceId === b.instanceId &&
     a.onTime === b.onTime && a.onPlayingChange === b.onPlayingChange && a.seekRequest?.time === b.seekRequest?.time &&
-    a.seekRequest?.token === b.seekRequest?.token && a.loopRegion === b.loopRegion && a.minimap === b.minimap &&
+    a.seekRequest?.token === b.seekRequest?.token && a.loopRegion === b.loopRegion && a.minimap === b.minimap && a.fitToWidth === b.fitToWidth &&
     sameSpectrogram(a.spectrogram, b.spectrogram);
 }
 
@@ -227,6 +228,7 @@ function WaveformController({
   onPlayingChange,
   seekRequest,
   loopRegion,
+  fitToWidth,
 }: Props & {
   wavesurfer: WaveSurferRef | null;
   onRecorded: (blob: Blob) => void;
@@ -244,7 +246,8 @@ function WaveformController({
   const [dragSeek, setDragSeek] = useState(true);
   const [recording, setRecording] = useState(false);
   const [zoom, setZoom] = useState(4);
-  const [currentTime, setCurrentTime] = useState(0);
+  const timeOutputRef = useRef<HTMLOutputElement | null>(null);
+  const lastTimeOutputUpdateRef = useRef(0);
   useEffect(() => {
     loopRef.current = loop;
   }, [loop]);
@@ -269,9 +272,24 @@ function WaveformController({
     onPlayingChange?.(playing);
   }, [onPlayingChange, playing]);
   useEffect(() => {
-    if (!wavesurfer || !onTime) return;
-    return wavesurfer.on("timeupdate", (time) => { setCurrentTime(time); onTime(time); });
-  }, [onTime, wavesurfer]);
+    if (!wavesurfer) return;
+    const updateTimeOutput = (time: number, force = false) => {
+      const now = performance.now();
+      if (!force && now - lastTimeOutputUpdateRef.current < 500) return;
+      lastTimeOutputUpdateRef.current = now;
+      if (timeOutputRef.current) timeOutputRef.current.textContent = `${formatAudioTime(time)} / ${formatAudioTime(totalDuration)}`;
+    };
+    const stopTime = wavesurfer.on("timeupdate", (time) => {
+      updateTimeOutput(time);
+      onTime?.(time);
+    });
+    const stopPause = wavesurfer.on("pause", () => {
+      const time = wavesurfer.getCurrentTime();
+      updateTimeOutput(time, true);
+      onTime?.(time);
+    });
+    return () => { stopTime(); stopPause(); };
+  }, [onTime, totalDuration, wavesurfer]);
   useEffect(() => {
     if (
       !wavesurfer ||
@@ -358,7 +376,7 @@ function WaveformController({
   };
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-      <output aria-live="off" className="mr-auto rounded border border-cyan-400/20 bg-black/40 px-2 py-1 font-mono text-[11px] tabular-nums text-cyan-100">{formatAudioTime(currentTime)} / {formatAudioTime(totalDuration)}</output>
+      <output ref={timeOutputRef} aria-live="off" className="mr-auto rounded border border-cyan-400/20 bg-black/40 px-2 py-1 font-mono text-[11px] tabular-nums text-cyan-100">{formatAudioTime(0)} / {formatAudioTime(totalDuration)}</output>
       <Button
         type="button"
         size="sm"
@@ -412,20 +430,22 @@ function WaveformController({
         {recording ? <Square className="size-4" /> : <Mic className="size-4" />}
         {recording ? "Стоп" : "Записать"}
       </Button>
-      <ZoomIn className="ml-auto size-4 text-zinc-500" />
-      <input
-        aria-label="Zoom"
-        type="range"
-        min={1}
-        max={48}
-        className="w-24 accent-cyan-400"
-        value={zoom}
-        onChange={(e) => {
-          const value = Number(e.target.value);
-          setZoom(value);
-          wavesurfer?.zoom(value);
-        }}
-      />
+      {!fitToWidth ? <>
+        <ZoomIn className="ml-auto size-4 text-zinc-500" />
+        <input
+          aria-label="Zoom"
+          type="range"
+          min={1}
+          max={48}
+          className="w-24 accent-cyan-400"
+          value={zoom}
+          onChange={(e) => {
+            const value = Number(e.target.value);
+            setZoom(value);
+            wavesurfer?.zoom(value);
+          }}
+        />
+      </> : null}
     </div>
   );
 }

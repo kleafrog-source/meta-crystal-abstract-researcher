@@ -1,100 +1,7 @@
 # V3 technical names · part 10
 
-Generated: 2026-11-11T10:06:29.679Z
+Generated: 2026-12-24T20:37:43.542Z
 
-## spatial_audio / early_reflections
-
-- temple_ir_early_reflection_suppression_db
-- temple_ir_early_reflection_suppression_ratio
-## spatial_audio / early_reflection
-
-- vibe_primal_ice_early_reflection_gain_db
-## spatial_audio / echo_diffusion
-
-- ghost_echo_diffusion
-## spatial_audio / eigenvalue_damping
-
-- fdn_reverb_matrix_eigenvalue_damping_decay
-## spatial_audio / elevation
-
-- spatial_elevation_cue_amount
-- spatial_height_filter_frequency_hz
-## spatial_audio / emotional_context
-
-- scene_description_mood
-## spatial_audio / emotional_reverberation
-
-- melancholic_decay_reverb_diffusion_percentage
-- somber_abyssal_reverb_decay_time_s
-## spatial_audio / environmental_acoustics
-
-- ambient_room_scattering_coefficient_ratio
-## spatial_audio / environmental_context
-
-- scene_description_environment
-## spatial_audio / feedback_control
-
-- simple_stereo_delay_feedback_percent
-## spatial_audio / feedback_damping
-
-- asymmetric_delay_cross_mix_feedback_damping_hz
-## spatial_audio / feedback_delay
-
-- force_feedback_delay_compensation
-## spatial_audio / feedback_phase_inversion
-
-- asymmetric_delay_feedback_phase_inversion_toggle
-## spatial_audio / field_processing
-
-- geometric_current_stereo_field_pan_rate
-## spatial_audio / flanger_effect
-
-- flanger_delay_line_min_time_ms
-## spatial_audio / fm_synthesis
-
-- fm_carrier_modulator_phase_coherence_lock
-## spatial_audio / frequency_split
-
-- stereo_imager_frequency_split_point_hz
-## spatial_audio / gaze_controlled_spatial_positioning
-
-- eye_tracking_gaze_focus_audio_pan
-## spatial_audio / grain_position_scatter
-
-- granular_position_scatter_variance
-## spatial_audio / granular_cloud_dispersion
-
-- granular_cloud_particle_dispersion_radius
-## spatial_audio / granular_diffusion
-
-- granular_diffuse_cloud_spatial_anisotropy_index
-## spatial_audio / granular_spatial
-
-- granular_freeze_spray_percent
-## spatial_audio / granular_spatialization
-
-- granular_cloud_spatial_diffusion_radius_m
-- granular_cloud_spatial_dispersion_ratio
-## spatial_audio / granular_spread
-
-- granular_diffuse_cloud_spatial_spread_angle_deg
-## spatial_audio / gravity_coefficient
-
-- isomorph_proprioceptive_weight_gravity_coefficient
-## spatial_audio / gravity_phase_inversion
-
-- isomorph_vestibular_gravity_pull_phase_inversion
-## spatial_audio / gravity_pull
-
-- isomorph_proprioceptive_weight_gravity_pull
-## spatial_audio / grouping_control
-
-- perceptual_grouping_continuity_bias
-- perceptual_grouping_proximity_weight
-- perceptual_grouping_similarity_threshold
-## spatial_audio / gyro_panning
-
-- isomorph_kinesthetic_gyroscopic_panning_rate
 ## spatial_audio / haas_effect
 
 - spatial_haas_effect_delay_ms
@@ -1100,3 +1007,84 @@ Generated: 2026-11-11T10:06:29.679Z
 ## spectral_processing / filter_gain
 
 - filter_drive_compensation
+## spectral_processing / filter_keytracking
+
+- filter_cutoff_keytracking_center_note
+- filter_keytracking_amount
+## spectral_processing / filter_modulation
+
+- filter_cutoff_audio_rate_modulation
+- filter_cutoff_lfo_modulation_polarity
+- filter_cutoff_lfo_sync_mode
+- filter_cutoff_modulation_rate
+- filter_cutoff_modulation_waveform
+## spectral_processing / filter_morph
+
+- filter_morph_type_blend
+## spectral_processing / filter_notch
+
+- morphing_filter_anti_resonance_notch_depth_db
+## spectral_processing / filter_q
+
+- spectral_centroid_tracking_filter_q
+## spectral_processing / filter_resonance
+
+- basic_filter_resonance_q_factor
+- filter_resonance_keytracking_amount
+- filter_resonance_q_boost
+- morphing_comb_filter_array_resonance_spacing
+## spectral_processing / filter_spacing
+
+- comb_filter_array_spacing_hz
+## spectral_processing / filter_sweep
+
+- vibe_mathematically_precise_algorithmic_sweep_duration
+## spectral_processing / filter_topology
+
+- spectral_centroid_shift_hz
+## spectral_processing / filter_tracking
+
+- filter_cutoff_tracking_smoothing_ms
+## spectral_processing / filter_velocity
+
+- filter_cutoff_velocity_sensitivity
+## spectral_processing / filter
+
+- filter_pole_count
+- filter_slope_db_per_octave
+- filter_slope_resonance_interaction
+- transient_frequency_focus_high
+- transient_frequency_focus_low
+## spectral_processing / flux_threshold
+
+- spectral_flux_threshold_for_triggering
+## spectral_processing / formant_equalization
+
+- equalizer_morphing_vowel_formant_q_factor
+## spectral_processing / formant_filtering
+
+- spectral_envelope_formant_shift_cents
+## spectral_processing / formant_manipulation
+
+- spectral_processing_formant_shift_smoothing_ms
+## spectral_processing / formant_preservation
+
+- spectral_formant_preservation_ratio
+## spectral_processing / formant_processing
+
+- dynamic_formant_tracking_comb_notch_depth_db
+## spectral_processing / formant_shift_probability
+
+- vfe_fx_fmt1_probability
+## spectral_processing / formant_shift
+
+- spectral_formant_shift_ratio
+## spectral_processing / formant
+
+- spectral_formant_band_gain_db
+## spectral_processing / fourier_transform
+
+- fft_window_size_selection
+## spectral_processing / frame_overlap
+
+- spectral_frame_overlap_ratio

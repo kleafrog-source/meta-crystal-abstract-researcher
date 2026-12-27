@@ -40,4 +40,16 @@ describe("phantom FlowMusic V3 serializer and character limiter", () => {
     const data = { ...base(0), brief: "static".repeat(7000) };
     expect(() => limitFlowmusicPhantomTimelineV3({ data, limit: 32000 })).toThrow("FLOWMUSIC_PHANTOM_CHARACTER_LIMIT_EXCEEDED");
   });
+
+  it("enforces 20,000 and a smaller copied limit on the same Unicode timeline", () => {
+    const data = base(130);
+    data.brief = "😀🎛️漢字".repeat(800);
+    const builtin = limitFlowmusicPhantomTimelineV3({ data, limit: 20_000 });
+    const userCopy = limitFlowmusicPhantomTimelineV3({ data, limit: 18_000 });
+    expect(builtin.finalLength).toBeLessThanOrEqual(20_000);
+    expect(userCopy.finalLength).toBeLessThanOrEqual(18_000);
+    expect(userCopy.finalLength).toBe(countPhantomTimelineCodePoints(JSON.stringify(userCopy.data)));
+    expect(() => limitFlowmusicPhantomTimelineV3({ data, limit: 18_000.5 })).toThrow("FLOWMUSIC_PHANTOM_CHARACTER_LIMIT_INVALID");
+    expect(countPhantomTimelineCodePoints("😀" )).toBe(1);
+  });
 });

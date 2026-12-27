@@ -1,95 +1,7 @@
 # V3 technical names · part 6
 
-Generated: 2026-11-11T10:06:29.679Z
+Generated: 2026-12-24T20:37:43.542Z
 
-## modulation / energy_cross_modulation
-
-- energy_cross_modulation_phase_offset
-## modulation / envelope_modulation_depth
-
-- tb303_envelope_modulation_depth_scale
-## modulation / eq_automation
-
-- adaptive_eq_automation_shape
-## modulation / euclidean_sequencing
-
-- euclidean_vocal_step_rotation
-## modulation / feedback_amount
-
-- basic_phaser_feedback_percent
-## modulation / feedback_phase_modulation
-
-- feedback_loop_phase_inversion_degree
-## modulation / feedback_saturation
-
-- fm_operator_feedback_saturation_ceiling_db
-## modulation / feedback
-
-- direct_command_feedback_coefficient
-- fm_operator_feedback_depth
-- multitap_delay_fibonacci_cross_feedback_gain_db
-- multitap_delay_fibonacci_feedback_phase_bleed_ratio
-## modulation / filter_modulation_rate
-
-- resonance_center_frequency_modulation_speed
-## modulation / filter_modulation
-
-- comb_filter_modulation_depth_samples
-## modulation / flanger_effect
-
-- flanger_feedback_polarity_inversion
-- flanger_lfo_waveform_symmetry
-## modulation / flanger_phaser
-
-- vibe_alchemical_lab_flanger_rate_hz
-## modulation / flanger_rate
-
-- basic_flanger_rate_hz
-## modulation / flutter_frequency
-
-- tape_flutter_frequency_modulation_depth_hz
-## modulation / fm_synthesis
-
-- fm_micro_modulation_index
-- fm_micro_modulation_speed
-## modulation / formant_control
-
-- real_time_formant_shift_cc
-## modulation / formant_f2_transition
-
-- vocal_formant_f2_transition_glide_ms
-## modulation / frequency_drift
-
-- ring_modulator_carrier_frequency_drift
-## modulation / frequency_following
-
-- haptic_frequency_following
-## modulation / frequency_modulation
-
-- auto_pan_slow_rate_hz
-- pure_melancholy_pitch_drift_cents
-- vibrato_rate_hz
-## modulation / gamaka_lfo_depth
-
-- gamaka_lfo_sruti_modulation_depth
-## modulation / gamaka_lfo_waveform
-
-- gamaka_lfo_phase_symmetry_duty_cycle
-## modulation / gamaka_oscillation_center
-
-- gamaka_oscillation_sruti_centroid_center_offset
-## modulation / gesture_control
-
-- gesture_mapping_smoothness_curve
-## modulation / glide_time
-
-- synth_glide_time
-## modulation / glottal_pulse_width
-
-- glottal_pulse_width_modulation
-## modulation / golden_ratio_rt_invariant
-
-- omega_synthesis_golden_ratio_rt_invariant
 ## modulation / granular_am_depth
 
 - granular_amplitude_modulation_depth
@@ -1052,3 +964,65 @@ Generated: 2026-11-11T10:06:29.679Z
 - class_a_triode_second_harmonic_drive_db
 - triode_grid_current_limiting_threshold_volts
 - triode_preamp_asymmetry_factor
+- tube_grid_bias_voltage_offset_volts
+- tube_preamp_bias_current_ma
+- vacuum_tube_grid_bias_voltage
+- variable_mu_triode_grid_bias_volts
+## nonlinear_systems / tube_modeling
+
+- push_pull_tube_amplifier_crossover_distortion_ratio
+- push_pull_tube_amplifier_screen_grid_voltage_volts
+## nonlinear_systems / tube_parasitic_circuitry
+
+- analog_vacuum_tube_miller_effect_capacitance_pf
+## nonlinear_systems / tube_power_stage_modeling
+
+- analog_vacuum_tube_anode_saturation_current_amperes
+## nonlinear_systems / tube_saturation_curvature
+
+- analog_vacuum_tube_anode_saturation_knee_curvature_factor
+- analog_vacuum_tube_anode_saturation_knee_db
+## nonlinear_systems / tube_saturation_physics
+
+- analog_vacuum_tube_anode_saturation_knee_curvature_radius
+## nonlinear_systems / tube_saturation
+
+- nonlinear_tube_saturation_curve
+- tube_saturation_bias_voltage
+- vacuum_tube_grid_current_amount
+## nonlinear_systems / tube_screen_grid_emulation
+
+- analog_vacuum_tube_screen_grid_current_ratio
+## nonlinear_systems / tube_threshold_controls
+
+- analog_vacuum_tube_anode_saturation_threshold_volts
+## nonlinear_systems / turing_patterns
+
+- turing_diffusion_field_coupling_coefficient
+## nonlinear_systems / vari_mu
+
+- vari_mu_saturation_tube_type
+## nonlinear_systems / varistor_clipping
+
+- varistor_clipper_threshold_drift
+## nonlinear_systems / vector_asymmetry
+
+- omega_operator_vector_asymmetry_skew_index
+## nonlinear_systems / wave_shaping
+
+- diode_clipper_asymmetry_bias
+- nonlinear_systems_distortion_oversampling_stage_count
+- nonlinear_systems_foldback_distortion_feedback_amount
+- nonlinear_systems_foldback_distortion_threshold_db
+- nonlinear_systems_soft_clipper_knee_width_db
+- nonlinear_systems_wave_shaping_drive_curve_exponent
+- nonlinear_systems_wavefolder_drive_compensation_gain_db
+## nonlinear_systems / wavefolding
+
+- foldback_clipping_threshold_db
+- nonlinear_systems_wavefolder_reflection_count
+- nonlinear_systems_wavefolding_symmetry_bias
+- nonlinear_wavefolding_symmetry_threshold
+- sub_bass_harmonic_foldback_threshold_db
+- wave_shaper_fold_iterations
+- wavefolder_bias_offset

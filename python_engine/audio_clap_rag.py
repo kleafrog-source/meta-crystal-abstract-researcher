@@ -326,6 +326,8 @@ def _active_parameter(parameter: dict[str, Any], similarity: float, strength: fl
         "detail": f"LAION-CLAP audio-to-text similarity {similarity:.4f}; normalized strength {strength:.3f}",
         "unit": parameter.get("unit"),
         "options": parameter.get("options"),
+        **({"select_value_mapping": parameter["select_value_mapping"]}
+           if ui == "Select" and isinstance(parameter.get("select_value_mapping"), dict) else {}),
         "lyria_prompt_tags": parameter.get("lyria_prompt_tags") or [],
         "semantic_keywords": parameter.get("semantic_keywords") or [],
         "similarity": similarity,

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { applyValueSelection } from "./value-selection";
+import { buildMacroExport } from "./macro-export";
+import { validateSelectedParameterBankData } from "@/lib/am-stage-automation/merge-stage-apply";
+import { cleanPublishedParameter } from "@/lib/combinatorial-genesis/parameter-schema";
+import { validateParameter } from "@/lib/am-parameters-catalogue/catalogue";
 import type { ActiveParameter } from "./types";
 
 const parameter = (patch: Partial<ActiveParameter> = {}): ActiveParameter => ({
@@ -22,6 +26,40 @@ const parameter = (patch: Partial<ActiveParameter> = {}): ActiveParameter => ({
 });
 
 describe("applyValueSelection", () => {
+  it("keeps a zero-valued Toggle mapping distinct from its Select option through Apply and export", () => {
+    const mapped = {
+      ...parameter({ technical_name: "phase_inversion_toggle" }),
+      ui_element: "Select" as const,
+      default: "Disabled",
+      catalogue_default: "Disabled",
+      options: ["Disabled", "Enabled"],
+      select_value_mapping: { Disabled: 0, Enabled: 1 },
+    };
+    const selected = applyValueSelection(mapped, "Disabled", {
+      status: "selected", value: "Disabled", detail: "explicit zero fixture", source: "retrieval",
+    });
+    expect(selected.current_value).toBe("Disabled");
+    expect(selected.selected_value).toBe(0);
+    expect(selected.select_value_mapping?.[String(selected.current_value)]).toBe(0);
+    const sourceToggle = { technical_name: "phase_inversion_toggle", ui_element: "Toggle", min_value: 0, max_value: 1, step: 1, default: 0, options: ["disabled", "enabled"], select_value_mapping: { Disabled: 0, Enabled: 1 } };
+    const cleaned = cleanPublishedParameter({ ...sourceToggle, ui_element: "Select", default: "Disabled", options: ["Disabled", "Enabled"] });
+    expect(cleaned.select_value_mapping).toEqual({ Disabled: 0, Enabled: 1 });
+    expect(validateParameter(cleaned).ok).toBe(true);
+    expect(validateParameter({ ...cleaned, default: "missing" }).ok).toBe(false);
+    const applied = validateSelectedParameterBankData(
+      { artifactId: "selected", actionId: "data.select", validity: "valid", inputRefs: ["source"], data: { schema: "am2_param_bank_v1", parameters: [selected] } },
+      { artifactId: "source", actionId: "text.qwen.resolved", data: [selected] },
+      { mode: "parameters_by_name", fields: ["phase_inversion_toggle"] },
+    );
+    expect(applied.ok).toBe(true);
+    if (applied.ok) expect(applied.bank.parameters[0].selected_value).toBe(0);
+    const reopened = JSON.parse(JSON.stringify(selected));
+    expect(reopened.select_value_mapping[reopened.current_value]).toBe(0);
+    expect(JSON.parse(buildMacroExport([reopened], "json", ["technical_name", "ui_element"]))[0].value).toBe(0);
+    expect(JSON.parse(buildMacroExport([reopened], "json", ["technical_name", "ui_element"]))[0].ui_element.config.select_value_mapping.Disabled).toBe(0);
+    expect(JSON.parse(buildMacroExport([reopened], "json", ["technical_name", "ui_element"]))[0].ui_element.config.select_value_mapping.Enabled).toBe(1);
+  });
+
   it("preserves JSON arrays and separates default, input and selected value", () => {
     const input = [3, 2, 1];
     const selected = [5, 4, 3];

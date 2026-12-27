@@ -59,6 +59,11 @@ export function validateParameter(value: unknown): { ok: true; parameter: Genesi
   if (parameter.domain_layer !== undefined && parameter.domain_layer !== null && !(DOMAIN_LAYERS as readonly unknown[]).includes(parameter.domain_layer)) return { ok: false, error: "domain_layer не входит в список 9 слоёв." };
   for (const field of ["min_value", "max_value", "step"] as const) if (parameter[field] !== undefined && typeof parameter[field] !== "number") return { ok: false, error: `${field} должен быть числом.` };
   if (parameter.options !== undefined && (!Array.isArray(parameter.options) || !parameter.options.every((item) => typeof item === "string"))) return { ok: false, error: "options должен быть массивом строк." };
+  if (parameter.ui_element === "Select" && (!Array.isArray(parameter.options) || parameter.options.length < 2 || new Set(parameter.options).size !== parameter.options.length || parameter.options.some((option) => typeof option !== "string" || !option.trim()) || typeof parameter.default !== "string" || !parameter.options.includes(parameter.default))) return { ok: false, error: "Select должен иметь уникальные непустые options и default, точно входящий в options." };
+  if (parameter.select_value_mapping !== undefined) {
+    const mapping = parameter.select_value_mapping;
+    if (parameter.ui_element !== "Select" || !mapping || typeof mapping !== "object" || Array.isArray(mapping) || !Array.isArray(parameter.options) || Object.keys(mapping).length !== parameter.options.length || parameter.options.some((option) => typeof option !== "string" || !Object.hasOwn(mapping, option))) return { ok: false, error: "select_value_mapping должен точно покрывать options у Select." };
+  }
   for (const field of ["semantic_keywords", "lyria_prompt_tags"] as const) if (parameter[field] !== undefined && (!Array.isArray(parameter[field]) || !parameter[field].every((item) => typeof item === "string"))) return { ok: false, error: `${field} должен быть массивом строк.` };
   return { ok: true, parameter: cleanPublishedParameter(parameter) as GenesisLibraryParameter };
 }

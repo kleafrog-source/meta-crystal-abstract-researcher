@@ -17,7 +17,7 @@ function uiConfig(parameter: ActiveParameter) {
   const type = parameter.ui_element ?? "Range";
   const unit = parameter.unit ?? "";
   if (type === "Range" || type === "Toggle") return { type, config: { min_value: parameter.min_value, max_value: parameter.max_value, step: parameter.step, default: parameter.default, unit } };
-  if (type === "Select") return { type, config: { options: parameter.options ?? [], default: parameter.default, unit } };
+  if (type === "Select") return { type, config: { options: parameter.options ?? [], default: parameter.default, ...(parameter.select_value_mapping ? { select_value_mapping: parameter.select_value_mapping } : {}), unit } };
   return { type, config: { default: parameter.default, unit } };
 }
 
@@ -29,7 +29,7 @@ function compactUi(parameter: ActiveParameter) {
 }
 
 function selectedRecord(parameter: ActiveParameter, fields: Set<MacroExportField>) {
-  const result: Record<string, unknown> = { value: parameter.current_value };
+  const result: Record<string, unknown> = { value: parameter.selected_value ?? parameter.current_value };
   if (fields.has("technical_name")) result.technical_name = parameter.technical_name;
   if (fields.has("unit")) result.unit = parameter.unit ?? "";
   if (fields.has("name_ru")) result.name_ru = parameter.name_ru ?? "";

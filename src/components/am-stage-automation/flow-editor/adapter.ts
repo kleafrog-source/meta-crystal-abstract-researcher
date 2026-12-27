@@ -89,6 +89,13 @@ const labels: Partial<Record<AutomationActionId, string>> = {
 type ActionMetadata = (typeof actionMetadata)[number];
 const primaryEditorMetadata: ActionMetadata[] = [
   {
+    actionId: "flowmusic.phantom.limit", title: "Limit Phantom Timeline V3", titleRu: "Лимит Phantom Timeline V3", family: "export", category: "export", role: "Compact the Phantom Timeline V3 while preserving a separate full original.",
+    inputs: [{ name: "input", kind: "flowmusic-timeline-phantom", required: true, multiple: false, accepts: ["flowmusic-timeline-phantom"] }],
+    outputs: [{ port: "result", kind: "flowmusic-timeline-phantom", required: true }, { port: "original", kind: "flowmusic-timeline-phantom", required: false }], needsAudio: false, needsBrief: false,
+    settings: [{ key: "maxCodePoints", label: "Максимум символов", type: "number", default: 20_000, min: 1, max: 32_000, description: "Максимальная длина JSON в Unicode code points (кодовых точках Unicode)." }],
+    dynamicOutputs: null, available: true, unavailableReasonRu: null,
+  } as unknown as ActionMetadata,
+  {
     actionId: "result.export_files", title: "Save run results as files", titleRu: "Сохранить результаты Run в файлы", family: "export", category: "export", role: "Save explicitly bound result artifacts using the shared Short Text and Priority Timeline serializers.",
     inputs: [
       { name: "sources", kind: "record-set", required: false, multiple: true, accepts: ["parameter-bank", "brief", "flowmusic-timeline"] },
@@ -133,6 +140,8 @@ const primaryEditorMetadata: ActionMetadata[] = [
   } as unknown as ActionMetadata,
 ];
 const metadataByAction = new Map<string, ActionMetadata>([...actionMetadata, ...primaryEditorMetadata].map((item) => [item.actionId, item]));
+const phantomLimitEditorMetadata = primaryEditorMetadata.find((item) => item.actionId === "flowmusic.phantom.limit")!;
+metadataByAction.delete("flowmusic.phantom.limit");
 const AM2_DEMO_ACTIONS = new Set<string>([
   "audio.clap.resolved", "audio.gemma.awtd", "audio.gemma.resolved", "audio.describe.lfm3", "audio.describe_segments.lfm3", "audio.segment", "brief.from_crystal", "brief.from_template",
   "data.count", "data.difference", "data.filter", "data.intersection", "data.merge", "data.select", "flow.if", "flow.join",
@@ -141,6 +150,7 @@ const AM2_DEMO_ACTIONS = new Set<string>([
   "vocal_allocation.search", "result.bundle", "result.export_files",
 ]);
 const AM2_EDITOR_ACTIONS = new Set([...metadataByAction.keys()].filter((id) => AM2_DEMO_ACTIONS.has(id) && ACTION_SUPPORTED.has(id as AutomationActionId)));
+const INSPECTABLE_ACTIONS = new Set([...AM2_EDITOR_ACTIONS, "flowmusic.phantom.limit"]);
 
 export const PALETTE_ORDER: AutomationActionId[] = AUTOMATION_ACTION_IDS.filter((id) => AM2_EDITOR_ACTIONS.has(id));
 
@@ -158,7 +168,7 @@ export function portsForEditorStage(stage: AutomationStageDefinition, allStages:
 }
 
 export function actionSpec(actionId: AutomationActionId, actualStage?: AutomationStageDefinition, allStages: AutomationStageDefinition[] = actualStage ? [actualStage] : []): EditorActionSpec {
-  const metadata = metadataByAction.get(actionId);
+  const metadata = actionId === "flowmusic.phantom.limit" ? phantomLimitEditorMetadata : metadataByAction.get(actionId);
   const stage = {
     actionId,
     stageId: `editor:${actionId}`,
@@ -176,7 +186,7 @@ export function actionSpec(actionId: AutomationActionId, actualStage?: Automatio
   const hasRuntime = ACTION_SUPPORTED.has(actionId);
   const hasPrimaryPortContract = portsForStage(actualStage ?? stage, allStages.length ? allStages : [stage]) !== null;
   const availability = (metadata as { available?: boolean | null } | undefined)?.available;
-  const editable = AM2_EDITOR_ACTIONS.has(actionId) && availability !== false && hasPrimaryPortContract;
+  const editable = INSPECTABLE_ACTIONS.has(actionId) && availability !== false && hasPrimaryPortContract;
   const readOnlyReason = !hasRuntime
     ? "В основном Automation runtime нет обработчика этого типа узла."
     : !metadata

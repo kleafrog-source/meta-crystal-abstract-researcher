@@ -77,7 +77,7 @@ export function applyQwenArtifact(
 export function markQwenManual(state: QwenSessionState, technicalName: string, value?: number | string): QwenSessionState {
   return {
     ...state,
-    parameters: value === undefined ? state.parameters : state.parameters.map((parameter) => parameter.technical_name === technicalName ? { ...parameter, current_value: value, suggested_value: value } : parameter),
+    parameters: value === undefined ? state.parameters : state.parameters.map((parameter) => parameter.technical_name === technicalName ? { ...parameter, current_value: value, suggested_value: value, selected_value: typeof value === "string" && parameter.select_value_mapping && Object.hasOwn(parameter.select_value_mapping, value) ? parameter.select_value_mapping[value] : value } : parameter),
     manualNames: [...new Set([...state.manualNames, technicalName])],
   };
 }

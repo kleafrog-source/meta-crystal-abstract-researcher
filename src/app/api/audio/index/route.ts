@@ -14,7 +14,7 @@ export const maxDuration = 7200;
 export async function GET(request: NextRequest) {
   if (request.nextUrl.searchParams.get("view") === "job") {
     const task = listTasks().filter((item) => item.taskType === "audio-clap" && item.title === "Build CLAP text index").at(-1);
-    return NextResponse.json({ job: task ? { status: task.status, startedAt: task.startedAt, taskId: task.taskId } : null });
+    return NextResponse.json({ job: task ? { status: task.status, startedAt: task.startedAt, taskId: task.taskId, events: task.events.slice(-100) } : null });
   }
   try {
     // Poll the compact manifest; index.json contains every 512-float embedding.

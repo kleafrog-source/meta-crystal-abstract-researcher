@@ -1,71 +1,9 @@
 # V3 technical names · part 7
 
-Generated: 2026-11-11T10:06:29.679Z
+Generated: 2026-12-24T20:37:43.542Z
 
-## nonlinear_systems / tube_emulation
-
-- tube_grid_bias_voltage_offset_volts
-- tube_preamp_bias_current_ma
-- vacuum_tube_grid_bias_voltage
-- variable_mu_triode_grid_bias_volts
-## nonlinear_systems / tube_modeling
-
-- push_pull_tube_amplifier_crossover_distortion_ratio
-- push_pull_tube_amplifier_screen_grid_voltage_volts
-## nonlinear_systems / tube_parasitic_circuitry
-
-- analog_vacuum_tube_miller_effect_capacitance_pf
-## nonlinear_systems / tube_power_stage_modeling
-
-- analog_vacuum_tube_anode_saturation_current_amperes
-## nonlinear_systems / tube_saturation_curvature
-
-- analog_vacuum_tube_anode_saturation_knee_curvature_factor
-- analog_vacuum_tube_anode_saturation_knee_db
-## nonlinear_systems / tube_saturation_physics
-
-- analog_vacuum_tube_anode_saturation_knee_curvature_radius
-## nonlinear_systems / tube_saturation
-
-- nonlinear_tube_saturation_curve
-- tube_saturation_bias_voltage
-- vacuum_tube_grid_current_amount
-## nonlinear_systems / tube_screen_grid_emulation
-
-- analog_vacuum_tube_screen_grid_current_ratio
-## nonlinear_systems / tube_threshold_controls
-
-- analog_vacuum_tube_anode_saturation_threshold_volts
-## nonlinear_systems / turing_patterns
-
-- turing_diffusion_field_coupling_coefficient
-## nonlinear_systems / vari_mu
-
-- vari_mu_saturation_tube_type
-## nonlinear_systems / varistor_clipping
-
-- varistor_clipper_threshold_drift
-## nonlinear_systems / vector_asymmetry
-
-- omega_operator_vector_asymmetry_skew_index
-## nonlinear_systems / wave_shaping
-
-- diode_clipper_asymmetry_bias
-- nonlinear_systems_distortion_oversampling_stage_count
-- nonlinear_systems_foldback_distortion_feedback_amount
-- nonlinear_systems_foldback_distortion_threshold_db
-- nonlinear_systems_soft_clipper_knee_width_db
-- nonlinear_systems_wave_shaping_drive_curve_exponent
-- nonlinear_systems_wavefolder_drive_compensation_gain_db
 ## nonlinear_systems / wavefolding
 
-- foldback_clipping_threshold_db
-- nonlinear_systems_wavefolder_reflection_count
-- nonlinear_systems_wavefolding_symmetry_bias
-- nonlinear_wavefolding_symmetry_threshold
-- sub_bass_harmonic_foldback_threshold_db
-- wave_shaper_fold_iterations
-- wavefolder_bias_offset
 - wavefolder_fold_amount
 - wavefolder_folding_threshold_volts
 - wavefolder_symmetry_offset_volts
@@ -958,3 +896,93 @@ Generated: 2026-11-11T10:06:29.679Z
 ## physical_modeling / physical_modeling_scratch
 
 - viscous_fluid_scratch_friction_coefficient
+## physical_modeling / physical_modeling_string
+
+- nine_string_torsional_rigidity_modulus_string9
+## physical_modeling / physical_modeling_vinyl
+
+- vinyl_surface_static_charge_discharge_rate
+## physical_modeling / physical_modeling_vocal
+
+- vocal_epiglottic_constriction_formant_shift_hz
+- vocal_formant_f1_bandwidth_glottal_coupling_ratio
+- vocal_formant_pitch_decoupling_ratio
+- vocal_glottal_constriction_stiffness_index
+- vocal_subglottal_wall_compliance_factor
+## physical_modeling / pick_attack
+
+- nine_string_pick_attack_metallic_click_db
+## physical_modeling / pick_release
+
+- nine_string_pick_release_snag_transient_db
+## physical_modeling / pickup_crosstalk
+
+- nine_string_pickup_inter_string_crosstalk_db
+## physical_modeling / pickup_flux_density_saturation
+
+- nine_string_pickup_flux_density_saturation_tesla
+## physical_modeling / pickup_resonant_peak_q
+
+- high_gain_pickup_resonant_peak_q
+## physical_modeling / pneumatic_transient
+
+- pneumatic_piston_actuation_transient_spike_db
+## physical_modeling / power_tube
+
+- power_tube_grid_leak_bias_excursion_volts
+## physical_modeling / quantum_field_effects
+
+- dirac_spinor_chiral_magnetic_effect_phase_shift
+## physical_modeling / quantum_field_theory
+
+- fermion_field_dirac_spinor_kinetic_energy_scale
+- fermion_mass_field_coupling_factor_psi
+## physical_modeling / quantum_spin_balance
+
+- quantum_spin_up_down_ratio_balance
+## physical_modeling / reed_rest_offset
+
+- acoustic_reed_rest_position_offset
+## physical_modeling / resistance_control
+
+- resistance_coefficient
+- resistance_coefficient_ratio
+## physical_modeling / resonance_and_drones
+
+- double_harmonic_semitone_drone_resonance_gain_db
+## physical_modeling / resonance_control
+
+- drum_shell_resonance_damping
+## physical_modeling / resonance_decay
+
+- sympathetic_resonance_decay_jawari_scale
+## physical_modeling / resonance_threshold
+
+- sympathetic_resonance_threshold_ratio
+## physical_modeling / resonance_tuning
+
+- physical_model_b_resonance_frequency_offset
+## physical_modeling / resonator_excitation
+
+- physical_resonator_excitation_position
+## physical_modeling / s3_sphere_traversal
+
+- s3_sphere_traversal_phase_rotation
+## physical_modeling / scalar_field_effects
+
+- eqgft_scalar_field_kinetic_energy_density
+## physical_modeling / scalar_quartic
+
+- eqgft_scalar_field_potential_quartic_coupling_lambda
+## physical_modeling / shockwave_attenuation
+
+- infrasonic_shockwave_attenuation_db_per_m
+## physical_modeling / shockwave_compression
+
+- infrasonic_shockwave_compression_ratio
+## physical_modeling / shockwave_refraction_angle
+
+- infrasonic_shockwave_refraction_angle_deg
+## physical_modeling / shockwave_refraction_index
+
+- infrasonic_shockwave_refraction_index_ratio

@@ -76,6 +76,7 @@ pnpm run dev
 
 ## Документация
 
+- [Актуальная карта проекта](project-map/README.md) — навигация, источники утверждений, инварианты и открытые вопросы для работы человека и агента. Отражает проверенную рабочую копию, но не подтверждает состояние production.
 - [Карточки режимов](docs/modes/)
 - [Каталог режимов MMSS](docs/mmss-modes/abstract-mindfreak-modes-catalog.mmss.json)
 - [Контракт AM-Stage MMSS](docs/mmss-modes/am-tri-modal-stage.mmss.json)

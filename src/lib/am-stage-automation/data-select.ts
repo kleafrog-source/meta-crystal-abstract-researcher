@@ -34,6 +34,7 @@ function normalizedBankRows(data: unknown) {
     ...(Object.prototype.hasOwnProperty.call(row, "current_value") ? { current_value: row.current_value } : {}),
     ...(Object.prototype.hasOwnProperty.call(row, "suggested_value") ? { suggested_value: row.suggested_value } : {}),
     ...(Object.prototype.hasOwnProperty.call(row, "selected_value") ? { selected_value: row.selected_value } : {}),
+    ...(Object.prototype.hasOwnProperty.call(row, "select_value_mapping") ? { select_value_mapping: row.select_value_mapping } : {}),
     ...(Object.prototype.hasOwnProperty.call(row, "input_value") ? { input_value: row.input_value } : {}),
     ...(Object.prototype.hasOwnProperty.call(row, "default") ? { default: row.default } : {}),
     ...(Object.prototype.hasOwnProperty.call(row, "catalogue_default") ? { catalogue_default: row.catalogue_default } : {}),

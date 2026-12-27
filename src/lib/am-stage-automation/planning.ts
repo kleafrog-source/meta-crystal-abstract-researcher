@@ -61,6 +61,11 @@ export async function buildAutomationPreview(input: {
     if (stage.actionId === "text_features.reverse_query" || stage.actionId === "text_features.describe_llm") {
       stage.settings = { ...stage.settings, requested: { ...stage.settings.requested, textLlmSampleLimit: textSampleLimit }, effective: { ...stage.settings.effective, textLlmSampleLimit: textSampleLimit } };
     }
+    if (stage.actionId === "result.export_files" && base.id === "phantom-audio-text-timeline-v3") {
+      const limiter = allStages.find((candidate) => candidate.actionId === "flowmusic.phantom.limit");
+      const inheritedLimit = limiter?.settings.effective.maxCodePoints ?? limiter?.settings.requested.maxCodePoints ?? 32_000;
+      stage.settings = { ...stage.settings, requested: { ...stage.settings.requested, characterLimit: inheritedLimit }, effective: { ...stage.settings.effective, characterLimit: inheritedLimit } };
+    }
   }
 
   const consumesSegmentPlan = (stage: AutomationStageDefinition) => ["audio.clap.resolved", "spec.siglip.resolved", "audio.extract_acoustics", "audio.analyze", "audio.describe_segments.lfm3", "audio.describe_gaps.lfm3"].includes(stage.actionId)
@@ -369,6 +374,11 @@ export async function buildAutomationPreview(input: {
     "audio_and_brief_stage2",
   ]);
   for (const stage of allStages) {
+    if (stage.actionId === "flowmusic.phantom.limit") {
+      const requestedLimit = Number(actionSettingsOverrides[stage.actionId]?.maxCodePoints ?? stage.settings.requested.maxCodePoints ?? stage.settings.effective.maxCodePoints ?? 32_000);
+      stage.settings = { ...stage.settings, requested: { ...stage.settings.requested, maxCodePoints: requestedLimit }, effective: { ...stage.settings.effective, maxCodePoints: requestedLimit }, origin: actionSettingsOverrides[stage.actionId]?.maxCodePoints !== undefined ? "manual" : stage.settings.origin };
+      if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 32_000) blockers.push({ code: "FLOWMUSIC_PHANTOM_CHARACTER_LIMIT_INVALID", message: "Maximum characters must be a whole number from 1 to 32000 Unicode code points.", stageId: stage.stageId, action: stage.actionId });
+    }
     if (stage.actionId === "audio.gemma.awtd" || stage.actionId === "audio.gemma.resolved") {
       const rawOverride = actionSettingsOverrides[stage.actionId] ?? {};
       const preserveScenarioTopK = explicitGemmaAudioTopKScenarioIds.has(base.id)

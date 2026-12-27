@@ -1,6 +1,6 @@
 # V3 technical names · part 3
 
-Generated: 2026-11-11T10:06:29.679Z
+Generated: 2026-12-24T20:37:43.542Z
 
 ## dsp_processing / phase_linearity
 
@@ -721,7 +721,6 @@ Generated: 2026-11-11T10:06:29.679Z
 - multiband_compressor_sidechain_filter_order_decay_rate_db_per_sec
 - multiband_compressor_sidechain_filter_order_decay_rate_scaling_factor
 - multiband_compressor_sidechain_filter_order_decay_scaling
-- multiband_compressor_sidechain_filter_order_decay_scaling_mode_type
 - multiband_compressor_sidechain_filter_order_decay_time_ms
 - multiband_compressor_sidechain_filter_order_mode
 - multiband_compressor_sidechain_filter_order_scaling
@@ -970,3 +969,6 @@ Generated: 2026-11-11T10:06:29.679Z
 
 - euphoric_harmonic_brightness_excursion_toggle
 - mode_degree_characteristic_note_boost_db
+## dynamics / transient_attack_processing
+
+- dynamic_transient_attack_boost_db

@@ -197,9 +197,11 @@ export function buildAutomationResultExports(input: {
   }
   for (const source of phantomV3Timelines) {
     const serialized = JSON.stringify(source.data);
-    if (countPhantomTimelineCodePoints(serialized) > FLOWMUSIC_PHANTOM_CHARACTER_LIMIT) throw new Error(`FLOWMUSIC_PHANTOM_EXPORT_LIMIT_EXCEEDED: ${countPhantomTimelineCodePoints(serialized)} code points exceed ${FLOWMUSIC_PHANTOM_CHARACTER_LIMIT}; connect flowmusic.phantom.limit before exporting.`);
+    const declaredLimit = Number(source.description?.characterLimit ?? FLOWMUSIC_PHANTOM_CHARACTER_LIMIT);
+    if (!Number.isInteger(declaredLimit) || declaredLimit < 1 || declaredLimit > FLOWMUSIC_PHANTOM_CHARACTER_LIMIT) throw new Error(`FLOWMUSIC_PHANTOM_EXPORT_LIMIT_INVALID: characterLimit must be an integer from 1 to ${FLOWMUSIC_PHANTOM_CHARACTER_LIMIT}.`);
+    if (countPhantomTimelineCodePoints(serialized) > declaredLimit) throw new Error(`FLOWMUSIC_PHANTOM_EXPORT_LIMIT_EXCEEDED: ${countPhantomTimelineCodePoints(serialized)} code points exceed the configured ${declaredLimit} limit.`);
     const file = makeFile("priority-timeline-v3-phantom.json", serialized, "json", source.artifactId ? [source.artifactId] : []);
-    file.description = { ...file.description, schemaValidation: { ok: true, schema: FLOWMUSIC_PRIORITY_TIMELINE_V3_PHANTOM }, serializedCodePointLength: countPhantomTimelineCodePoints(serialized), characterLimit: FLOWMUSIC_PHANTOM_CHARACTER_LIMIT, ...(source.description ?? {}) };
+    file.description = { ...file.description, schemaValidation: { ok: true, schema: FLOWMUSIC_PRIORITY_TIMELINE_V3_PHANTOM }, serializedCodePointLength: countPhantomTimelineCodePoints(serialized), characterLimit: declaredLimit, ...(source.description ?? {}) };
     files.push(file);
   }
   for (const source of existingTimelines.filter((item) => object(item.data)?.schema !== FLOWMUSIC_PRIORITY_TIMELINE_V2)) {
