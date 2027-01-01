@@ -7,11 +7,13 @@ const mocks = vi.hoisted(() => ({
   findArtifact: vi.fn(),
   getDoc: vi.fn(),
   searchArtifact: vi.fn(),
+  searchNeedleRunHistory: vi.fn(),
 }));
 
 vi.mock("@/lib/am-stage-automation/executor", () => ({ createPreview: mocks.createPreview }));
 vi.mock("@/lib/run-inspector/catalog", () => ({ getCatalog: mocks.getCatalog, enrichMeta: mocks.enrichMeta, findArtifact: mocks.findArtifact }));
 vi.mock("@/lib/run-inspector/doc", () => ({ getDoc: mocks.getDoc, searchArtifact: mocks.searchArtifact }));
+vi.mock("@/lib/needle/run-history-search", () => ({ searchNeedleRunHistory: mocks.searchNeedleRunHistory }));
 
 import { executeNeedleReadOrPrepare, getNeedleToolCatalog, needleSchemas } from "@/lib/needle/tools";
 
@@ -25,6 +27,15 @@ describe("Needle's restricted tool catalog", () => {
     ]);
     expect(needleSchemas.search_artifact.safeParse({ q: "error" }).success).toBe(false);
     expect(needleSchemas.search_artifact.safeParse({ id: "artifact-1", q: "error", extra: true }).success).toBe(false);
+  });
+
+  it("keeps Needle-facing schemas compact while preserving server-side bounds", () => {
+    const catalog = getNeedleToolCatalog();
+    const byName = Object.fromEntries(catalog.map((tool) => [tool.name, tool.inputSchema]));
+    expect(Object.keys((byName.list_run_artifacts as { properties: object }).properties)).toEqual(["q", "runId"]);
+    expect(Object.keys((byName.read_artifact_paths as { properties: object }).properties)).toEqual(["id", "paths"]);
+    expect(Object.keys((byName.search_artifact as { properties: object }).properties)).toEqual(["id", "q"]);
+    expect(needleSchemas.read_artifact_paths.safeParse({ id: "a", paths: ["data"], depth: 99 }).success).toBe(false);
   });
 
   it("routes a prepare request to the universal scenario preview", async () => {
@@ -47,5 +58,21 @@ describe("Needle's restricted tool catalog", () => {
     expect(mocks.findArtifact).toHaveBeenCalledWith("artifact-1");
     expect(mocks.searchArtifact).toHaveBeenCalledWith(expect.anything(), "error", expect.objectContaining({ limit: 20 }));
     expect(mocks.getCatalog.mock.invocationCallOrder[0]).toBeLessThan(mocks.findArtifact.mock.invocationCallOrder[0]);
+  });
+
+  it("searches Run records and artifact contents across Runs without requiring an invented ID", async () => {
+    const artifact = { id: "artifact-real-1", runId: "run-real-1", kind: "audio", actionId: "audio.transform", bankId: null, descriptionBrief: null };
+    mocks.getCatalog.mockResolvedValue({ artifacts: [artifact] });
+    mocks.getDoc.mockReturnValue({ data: { windows: 16, asset: "SPEZ" } });
+    mocks.searchArtifact.mockReturnValue([{ path: "data.windows", match: "value", preview: "16", type: "number" }]);
+    mocks.searchNeedleRunHistory.mockResolvedValue([{ runId: "run-real-1", title: "SPEZ transform", status: "finished", scenarioId: "audio.transform", matches: [{ path: "plan.externalInputs.asset", match: "value", preview: "SPEZ", type: "string" }] }]);
+
+    const result = await executeNeedleReadOrPrepare("list_run_artifacts", { q: "SPEZ" });
+    expect(mocks.searchNeedleRunHistory).toHaveBeenCalledWith("spez", undefined);
+    expect(mocks.searchArtifact).toHaveBeenCalledWith(expect.anything(), "spez", expect.objectContaining({ limit: 5 }));
+    expect(result).toMatchObject({
+      runs: [{ runId: "run-real-1", status: "finished" }],
+      artifacts: [{ id: "artifact-real-1", runId: "run-real-1", matches: [{ path: "data.windows" }] }],
+    });
   });
 });

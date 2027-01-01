@@ -16,6 +16,34 @@ type SuppressedCall = { key: string; name: string; args: Record<string, unknown>
 type Proposal = { confidence: number | null; decodeTps: number | null; answer: string | null; calls: ProposedCall[]; suppressed: SuppressedCall[]; raw: unknown };
 type PendingApproval = { toolId: string; commandId: string; approvalToken: string; arguments: Record<string, unknown> };
 
+const queryPresets = [
+  {
+    label: "Prepare scenario",
+    description: "Prepare brief_to_stage2 with a short sample Brief; readiness preview only.",
+    query: 'Call prepare_automation_scenario with scenarioId "brief_to_stage2" and inputs {"brief":"A sparse, dark techno track with a steady pulse and evolving bass."}. Return the readiness preview only. Do not start a Run.',
+  },
+  {
+    label: "Request start",
+    description: "Create a pending start proposal for brief_to_stage2; leave approval to the UI user.",
+    query: 'Call start_automation_scenario with scenarioId "brief_to_stage2" and inputs {"brief":"A sparse, dark techno track with a steady pulse and evolving bass."}. Create only a pending approval proposal. Do not confirm or start the Run.',
+  },
+  {
+    label: "Search Runs · SPEZ",
+    description: "Search Run records and artifact contents for SPEZ without supplying an ID.",
+    query: 'Call list_run_artifacts with q "SPEZ" and no runId. Search across Run data and artifact contents. Return the actual Run IDs, artifact IDs, statuses, and matching paths. Do not invent IDs.',
+  },
+  {
+    label: "Read artifact paths",
+    description: "Replace the placeholder with an exact artifact ID from search results.",
+    query: 'Call read_artifact_paths with id "[PASTE EXACT ARTIFACT ID HERE]" and paths ["description","data"]. Use only an exact ID returned by Run Inspector; do not invent one.',
+  },
+  {
+    label: "Search one artifact",
+    description: "Replace the placeholder with an exact artifact ID from search results.",
+    query: 'Call search_artifact with id "[PASTE EXACT ARTIFACT ID HERE]" and q "SPEZ". Use only an exact ID returned by Run Inspector; do not invent one.',
+  },
+] as const;
+
 export function NeedleLauncher({ onClick }: { onClick: () => void }) {
   return <button type="button" onClick={onClick} className="fixed bottom-4 right-4 z-[110] inline-flex h-11 items-center gap-2 rounded-full border border-primary/40 bg-background/95 px-4 text-sm font-medium text-foreground shadow-xl backdrop-blur hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" aria-label="Открыть Needle"><Sparkles className="size-4 text-primary" />Needle</button>;
 }
@@ -171,6 +199,13 @@ export function NeedlePanel({ open, onOpenChange }: { open: boolean; onOpenChang
     return matchesProfile && text.includes(catalogSearch.toLocaleLowerCase());
   });
 
+  const applyQueryPreset = (value: string) => {
+    setQuery(value);
+    setProposal(null);
+    setExecutions({});
+    setError(null);
+  };
+
   return <Sheet open={open} onOpenChange={onOpenChange}>
     <SheetContent side="right" className="z-[120] w-[min(100vw,1360px)] overflow-y-auto sm:max-w-none">
       <SheetHeader className="border-b border-border px-6 py-5 pr-14">
@@ -201,6 +236,21 @@ export function NeedlePanel({ open, onOpenChange }: { open: boolean; onOpenChang
 
         <section className="flex min-h-[520px] flex-col gap-4 rounded-lg border border-border bg-card/40 p-4">
           <div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-semibold">Запрос</h3><p className="mt-1 text-xs text-muted-foreground">{catalogStatus === "loaded" ? `Needle видит ${catalog.length} инструментов. Формулируйте запрос по-английски.` : "Ожидаю каталог MCP."}</p></div><WhistleButton value={query} onTranscript={setQuery} /></div>
+          <div className="space-y-2">
+            <div className="text-[11px] font-medium text-muted-foreground">Пресеты запросов · клик только вставляет текст</div>
+            <div className="flex flex-wrap gap-1.5">
+              {queryPresets.map((preset) => <button
+                key={preset.label}
+                type="button"
+                title={preset.description}
+                aria-label={`Вставить пресет: ${preset.label}`}
+                disabled={busy !== "idle"}
+                onClick={() => applyQueryPreset(preset.query)}
+                className="rounded-md border border-border bg-background px-2.5 py-1.5 text-[10px] font-medium text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+              >{preset.label}</button>)}
+            </div>
+            <p className="text-[10px] text-muted-foreground">Для чтения или поиска одного артефакта замените placeholder на ID из результатов. Пресеты ничего не запускают.</p>
+          </div>
           <textarea aria-label="Запрос для Needle" value={query} onChange={(event) => { setQuery(event.target.value); setProposal(null); setExecutions({}); }} placeholder="Введите запрос на английском…" maxLength={8000} className="min-h-44 flex-1 resize-y rounded-md border border-border bg-background px-3 py-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary" />
           <div className="flex flex-wrap items-center justify-between gap-3"><div className="text-xs text-muted-foreground">{query.length.toLocaleString()} / 8 000 · Needle: {engineStatus === "ready" ? "готов" : engineStatus === "loading" ? "загрузка модели" : "не загружен"}</div><button type="button" onClick={() => void propose()} disabled={!query.trim() || busy !== "idle" || catalogStatus !== "loaded"} className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{busy === "proposing" ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}Предложить</button></div>
         </section>
