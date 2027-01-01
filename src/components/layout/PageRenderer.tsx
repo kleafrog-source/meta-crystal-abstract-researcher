@@ -3,7 +3,6 @@
 import dynamic from "next/dynamic";
 
 import { AMCoreDashboard } from "@/components/pages/AMCoreDashboard";
-import { AMStagePage } from "@/components/pages/AMStagePage";
 import type { PageId } from "@/components/layout/Sidebar";
 import { useEffect, useState } from "react";
 
@@ -19,6 +18,9 @@ const SESSION_PAGES = new Set<PageId>([
 ]);
 
 const SemanticPlane = dynamic(() => import("@/components/pages/SemanticPlane").then((module) => module.SemanticPlane));
+const AMStagePage = dynamic(() => import("@/components/pages/AMStagePage").then((module) => module.AMStagePage), {
+  loading: () => <div className="p-6 text-sm text-muted-foreground" role="status">Loading AM-Stage…</div>,
+});
 const Generation = dynamic(() => import("@/components/pages/Generation").then((module) => module.Generation));
 const AMCrystalHub = dynamic(() => import("@/components/pages/AMCrystalHub").then((module) => module.AMCrystalHub));
 const Import = dynamic(() => import("@/components/pages/Import").then((module) => module.Import));

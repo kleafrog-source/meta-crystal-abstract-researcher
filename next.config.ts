@@ -2,8 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
-  // The canonical build script runs the full project typecheck first. Avoid running
-  // a second in-process checker during webpack compilation (it exceeded the Node heap).
+  // The canonical build script runs the full project typecheck first. Avoid a
+  // second in-process checker during bundling (it exceeded the Node heap).
   typescript: {
     ignoreBuildErrors: true,
   },

@@ -328,8 +328,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--production", action="store_true", help="start the production build (default)")
-    mode.add_argument("--dev", action="store_true", help="start the webpack development server")
+    mode.add_argument("--dev", action="store_true", help="start the Turbopack development server")
+    parser.add_argument("--webpack", action="store_true", help="use the Webpack fallback (development mode only)")
     args = parser.parse_args()
+    if args.webpack and not args.dev:
+        parser.error("--webpack applies only with --dev; production uses the bundler selected by rebuild.py")
 
     project_root = Path(__file__).resolve().parent
     node = shutil.which("node")
@@ -391,7 +394,7 @@ def main() -> int:
 
     is_dev = args.dev
     command = [node, str(next_cli), "dev" if is_dev else "start"]
-    if is_dev:
+    if is_dev and args.webpack:
         command.append("--webpack")
     command.extend(["--hostname", "127.0.0.1", "--port", str(APP_PORT)])
 
@@ -405,6 +408,10 @@ def main() -> int:
 
     print(f"Project: {project_root}")
     print(f"Mode: {'development' if is_dev else 'production'}")
+    if is_dev:
+        print(f"Bundler: {'Webpack fallback' if args.webpack else 'Turbopack (Next.js 16 default)'}")
+    else:
+        print("Bundler: production build selected by rebuild.py")
     print("Database: prisma/dev.db")
     print("Data: data/combinatorial-genesis and data/am-stage-snapshots")
     print(f"Python: {python}")
